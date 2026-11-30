@@ -8,7 +8,9 @@ namespace HueRelay
         private HueAds adController;
         private bool adBreakActive;
         private float adBreakStarted;
+        private bool adBreakCountsPause = true;
         private int adNavigation;
+        private string actionAdPlacement;
         private bool revivePending, reviveUnavailable;
         private int reviveRequest;
         private float reviveStarted;
@@ -17,6 +19,27 @@ namespace HueRelay
         public bool CanWatchReviveAd => enabled && sheetVisible && Over && !Won && Mask != 0 && tut < 0
             && !generating && !adBreakActive && !revivePending && !(Ads && Ads.IsBusy);
         private HueAds Ads => adController ? adController : (adController = GetComponent<HueAds>());
+
+        public void RunActionAd(string placement, Action continued)
+        {
+            if (adBreakActive || revivePending || refillPending || (Ads && Ads.IsBusy)) return;
+            if (!Ads) { continued(); return; }
+            adBreakActive = true; actionAdPlacement = placement; adBreakStarted = Time.unscaledTime;
+            bool excludeTime = !IsPaused && !(mainMenu && mainMenu.IsVisible);
+            adBreakCountsPause = excludeTime;
+            int token = ++adNavigation;
+            ResetIdleMoveGuide();
+            Action resume = () =>
+            {
+                if (!this || token != adNavigation) return;
+                adNavigation++; adBreakActive = false; actionAdPlacement = null;
+                if (excludeTime) pausedDuration += Time.unscaledTime - adBreakStarted;
+                resumedFrame = Time.frameCount; now = GameTime;
+                continued();
+            };
+            try { Ads.TryActionVideo(placement, resume); }
+            catch (Exception e) { Debug.LogWarning("Action ad failed: " + e.Message, this); resume(); }
+        }
 
         public void WatchReviveAd()
         {
@@ -67,6 +90,7 @@ namespace HueRelay
             if (adBreakActive) return;
             if (!Ads || !Over || tut >= 0 || !HasSeenTutorial) { continued(); return; }
             adBreakActive = true; adBreakStarted = Time.unscaledTime;
+            adBreakCountsPause = true;
             int token = ++adNavigation;
             Ads.TryResultVideo(new HueAdBreakContext { won = Won, beforeResult = true,
                 tutorialActive = tut >= 0, endless = Endless, levelNumber = LevelIndex + 1 }, () =>
@@ -82,10 +106,11 @@ namespace HueRelay
 
         private void CancelAdNavigation()
         {
+            actionAdPlacement = null;
             adNavigation++;
             if (!adBreakActive) return;
             adBreakActive = false;
-            pausedDuration += Time.unscaledTime - adBreakStarted;
+            if (adBreakCountsPause) pausedDuration += Time.unscaledTime - adBreakStarted;
             sceneView.resultPrimary.interactable = sceneView.resultSecondary.interactable = true;
         }
     }

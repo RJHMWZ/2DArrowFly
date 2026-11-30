@@ -19,11 +19,12 @@ namespace HueRelay
             pauseStarted = Time.unscaledTime;
             IsPaused = true;
             pauseMenu.Show(this);
+            RunActionAd("game_pause", () => { });
         }
 
         public void ResumePause()
         {
-            if (!IsPaused || (mainMenu && mainMenu.IsPauseSettingsOpen)) return;
+            if (!IsPaused || adBreakActive || (mainMenu && mainMenu.IsPauseSettingsOpen)) return;
             pausedDuration += Time.unscaledTime - pauseStarted;
             IsPaused = false;
             resumedFrame = Time.frameCount;
@@ -32,7 +33,7 @@ namespace HueRelay
 
         public void RetryFromPause()
         {
-            if (!IsPaused || (mainMenu && mainMenu.IsPauseSettingsOpen)) return;
+            if (!IsPaused || adBreakActive || (mainMenu && mainMenu.IsPauseSettingsOpen)) return;
             ResumePause();
             if (tut >= 0) EndTutorial();
             Retry();
@@ -40,7 +41,7 @@ namespace HueRelay
 
         public void OpenSettingsFromPause()
         {
-            if (!IsPaused) return;
+            if (!IsPaused || adBreakActive) return;
             if (!mainMenu) mainMenu = FindObjectOfType<HueMainMenu>(true);
             if (!mainMenu) return;
             mainMenu.gameObject.SetActive(true);

@@ -21,6 +21,7 @@ namespace HueRelay
         public void RecordModuleStarted(double now) { }
         public void RecordWin() { if (WinsSinceInterstitial < int.MaxValue) WinsSinceInterstitial++; }
         public void RecordRewardedActivity(double now) { lastRewarded = now; }
+        public void AllowRewardedRetry() { lastRewarded = double.NegativeInfinity; }
         public void RecordInterstitialAttempt(double now) { WinsSinceInterstitial = 0; }
         public void RecordInterstitialClosed(double now)
         {

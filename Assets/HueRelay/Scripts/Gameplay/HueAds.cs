@@ -21,9 +21,13 @@ namespace HueRelay
         private bool pending, previousAudioPause;
         private HueAdFormat pendingFormat;
         private bool pendingResultVideo;
+        private string pendingActionPlacement;
         private double playbackStarted;
         private Action<HueAdOutcome> finished;
-        public bool IsBusy => pending;
+        private Action<HueAdOutcome> queuedOptIn;
+        private Func<bool> queuedValid;
+        private double queuedStarted;
+        public bool IsBusy => pending || queuedOptIn != null;
         public HueAdPacing Pacing => pacing;
         private double Now => clock != null ? clock() : foregroundSeconds;
 
@@ -73,14 +77,28 @@ namespace HueRelay
         {
             if (backend == null || !policy || !game) return;
             BindRewarded();
+            if (queuedOptIn != null)
+            {
+                if (!policy.adsEnabled || !queuedValid()) { FinishQueued(HueAdOutcome.Cancelled); return; }
+                if (!focused || paused || !hostVisible) return;
+                Prepare(HueAdFormat.Rewarded, policy.RewardedConfigured);
+                if (backend.IsReady(HueAdFormat.Rewarded))
+                {
+                    var callback = queuedOptIn;
+                    queuedOptIn = null; queuedValid = null;
+                    Show(HueAdFormat.Rewarded, callback);
+                }
+                else if (Now - queuedStarted >= policy.LoadTimeout) FinishQueued(HueAdOutcome.Unavailable);
+                return;
+            }
             if (pending)
             {
                 if (!policy.adsEnabled) Finish(request, HueAdOutcome.Cancelled);
                 else if (Now - playbackStarted >= policy.PlaybackTimeout) Finish(request, HueAdOutcome.TimedOut);
                 return;
             }
-            if (!policy.adsEnabled || !focused || paused || !hostVisible || game.TutorialStepIndex >= 0
-                || !game.HasSeenTutorial || game.IsPaused) return;
+            // Warm the shared placement on menus and while paused as well.
+            if (!policy.adsEnabled || !focused || paused || !hostVisible) return;
             Prepare(HueAdFormat.Rewarded, policy.RewardedConfigured);
         }
 
@@ -116,15 +134,13 @@ namespace HueRelay
 
         private void OnRewardedRequested(HuePowerUpKind kind, Action<bool> completed)
         {
-            string blocked = pacing.RewardedBlock(Now, pending);
-            // Any genuine opt-in, including no-fill/cancellation, protects against a following interstitial.
-            if (blocked != "another_ad_active") pacing.RecordRewardedActivity(Now);
+            string blocked = pacing.RewardedBlock(Now, IsBusy);
             if (blocked == null && (!game.IsPowerUpRefillOpen || !game.IsPowerUpAdPending
                 || game.TutorialStepIndex >= 0 || !game.HasSeenTutorial)) blocked = "not_an_opt_in_refill";
-            if (blocked == null && !backend.IsReady(HueAdFormat.Rewarded)) blocked = "not_loaded";
             if (blocked != null) { Trace("Rewarded:" + kind + ":skip:" + blocked); completed(false); return; }
             Trace("Rewarded:" + kind + ":opt_in");
-            Show(HueAdFormat.Rewarded, result => completed(result == HueAdOutcome.Completed));
+            RequestOptIn(result => completed(result == HueAdOutcome.Completed),
+                () => game && game.IsPowerUpRefillOpen && game.IsPowerUpAdPending);
         }
 
         public void TryInterstitial(HueAdBreakContext context, Action continued)
@@ -133,7 +149,7 @@ namespace HueRelay
         public void TryResultVideo(HueAdBreakContext context, Action continued)
         {
             if (backend == null || pacing == null || !isActiveAndEnabled) { continued(); return; }
-            string blocked = pacing.InterstitialBlock(Now, context, pending, backend.IsReady(HueAdFormat.Rewarded));
+            string blocked = pacing.InterstitialBlock(Now, context, IsBusy, backend.IsReady(HueAdFormat.Rewarded));
             if (blocked != null)
             {
                 // An unloaded victory opportunity is skipped, never queued onto navigation.
@@ -148,24 +164,59 @@ namespace HueRelay
         public void TryRevive(Action<bool> completed)
         {
             if (backend == null || pacing == null || !isActiveAndEnabled) { completed(false); return; }
-            string blocked = pacing.RewardedBlock(Now, pending);
+            string blocked = pacing.RewardedBlock(Now, IsBusy);
             if (blocked == null && (!game.IsReviveAdPending || !game.Over || game.Won || !game.ModalVisible
                 || game.TutorialStepIndex >= 0 || !game.HasSeenTutorial)) blocked = "not_a_revive_opt_in";
-            if (blocked != "another_ad_active" && game.IsReviveAdPending) pacing.RecordRewardedActivity(Now);
-            if (blocked == null && !backend.IsReady(HueAdFormat.Rewarded)) blocked = "not_loaded";
             if (blocked != null) { Trace("Rewarded:revive:skip:" + blocked); completed(false); return; }
             Trace("Rewarded:revive:opt_in");
-            Show(HueAdFormat.Rewarded, result => completed(result == HueAdOutcome.Completed));
+            RequestOptIn(result => completed(result == HueAdOutcome.Completed),
+                () => game && game.IsReviveAdPending && game.Over && !game.Won && game.ModalVisible);
         }
 
-        private void Show(HueAdFormat format, Action<HueAdOutcome> completed, bool resultVideo = false)
+        // Navigation ads never grant rewards or alter victory/tool-ad pacing.
+        // Missing inventory must not trap a normal menu or navigation action.
+        public void TryActionVideo(string placement, Action continued)
+        {
+            if (backend == null || !isActiveAndEnabled || !policy || !policy.RewardedConfigured || IsBusy)
+            { continued(); return; }
+            if (!backend.IsReady(HueAdFormat.Rewarded))
+            {
+                if (!loading[0]) nextLoad[0] = Now;
+                Prepare(HueAdFormat.Rewarded, true);
+            }
+            if (!backend.IsReady(HueAdFormat.Rewarded))
+            { Trace("Rewarded:action:" + placement + ":skip:not_loaded"); continued(); return; }
+            Show(HueAdFormat.Rewarded, _ => continued(), actionPlacement: placement);
+        }
+
+        private void RequestOptIn(Action<HueAdOutcome> completed, Func<bool> valid)
+        {
+            if (backend.IsReady(HueAdFormat.Rewarded)) { Show(HueAdFormat.Rewarded, completed); return; }
+            queuedOptIn = completed; queuedValid = valid; queuedStarted = Now;
+            // A deliberate retry can load immediately; it never restarts an existing load.
+            if (!loading[0]) nextLoad[0] = Now;
+            Trace("Rewarded:waiting_for_load");
+            Tick();
+        }
+
+        private void FinishQueued(HueAdOutcome outcome)
+        {
+            var callback = queuedOptIn;
+            queuedOptIn = null; queuedValid = null;
+            pacing?.AllowRewardedRetry();
+            Trace("Rewarded:load_request_finished:" + outcome);
+            callback?.Invoke(outcome);
+        }
+
+        private void Show(HueAdFormat format, Action<HueAdOutcome> completed, bool resultVideo = false, string actionPlacement = null)
         {
             pending = true; pendingFormat = format; finished = completed; playbackStarted = Now;
             pendingResultVideo = resultVideo;
+            pendingActionPlacement = actionPlacement;
             int token = ++request;
             previousAudioPause = AudioListener.pause; AudioListener.pause = true;
             HueAudio.SetAdPlayback(true);
-            Trace(format + (resultVideo ? ":result_win" : "") + ":show_requested");
+            Trace(format + (actionPlacement != null ? ":action:" + actionPlacement : resultVideo ? ":result_win" : "") + ":show_requested");
             try { backend.Show(format, result => Finish(token, result)); }
             catch (Exception e) { Trace(format + ":show_failed:" + e.Message); Finish(token, HueAdOutcome.Failed); }
         }
@@ -174,16 +225,19 @@ namespace HueRelay
         {
             if (!pending || token != request) return;
             var callback = finished; var format = pendingFormat; bool resultVideo = pendingResultVideo;
+            string actionPlacement = pendingActionPlacement; pendingActionPlacement = null;
             finished = null; pending = false; pendingResultVideo = false; request++;
             ReleaseAd(format); loading[(int)format] = false;
             // SDK destruction can synchronously run host callbacks; restore after it.
             AudioListener.pause = previousAudioPause;
             HueAudio.SetAdPlayback(false);
             nextLoad[(int)format] = Now + (outcome == HueAdOutcome.Completed || outcome == HueAdOutcome.Cancelled
-                ? (resultVideo ? 0 : 1) : policy.RetryDelay);
-            if (!resultVideo) pacing.RecordRewardedActivity(Now);
+                ? 0 : policy.RetryDelay);
+            if (actionPlacement != null) { /* No reward or pacing mutation for navigation ads. */ }
+            else if (!resultVideo && outcome == HueAdOutcome.Completed) pacing.RecordRewardedActivity(Now);
+            else if (!resultVideo) pacing.AllowRewardedRetry();
             else if (outcome == HueAdOutcome.Completed || outcome == HueAdOutcome.Cancelled) pacing.RecordInterstitialClosed(Now);
-            Trace(format + (resultVideo ? ":result_win" : "") + ":finished:" + outcome);
+            Trace(format + (actionPlacement != null ? ":action:" + actionPlacement : resultVideo ? ":result_win" : "") + ":finished:" + outcome);
             callback?.Invoke(outcome);
         }
 
@@ -209,6 +263,7 @@ namespace HueRelay
         {
             if (bound && game) game.RewardedAdRequested -= OnRewardedRequested;
             bound = false;
+            if (queuedOptIn != null) FinishQueued(HueAdOutcome.Cancelled);
             if (pending) Finish(request, HueAdOutcome.Cancelled);
             if (backend != null)
             {

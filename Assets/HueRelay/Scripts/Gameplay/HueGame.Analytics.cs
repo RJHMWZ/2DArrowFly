@@ -8,7 +8,7 @@ namespace HueRelay
         private bool analyticsFocused = true, analyticsPaused, analyticsHostVisible = true;
         private void TrackGameEvent(string name, params object[] fields) => telemetry?.Track(name, fields);
         public void TrackAdEvent(string value) => TrackGameEvent("ad_event", "detail", value,
-            "placement", revivePending ? "failure_revive" : adBreakActive ? (Won ? "result_win" : "result_fail") : refillOpen ? refillKind.ToString() : "preload");
+            "placement", actionAdPlacement ?? (revivePending ? "failure_revive" : adBreakActive ? (Won ? "result_win" : "result_fail") : refillOpen ? refillKind.ToString() : "preload"));
         private void TickTelemetry()
         {
             if (telemetry == null || P == null) return;

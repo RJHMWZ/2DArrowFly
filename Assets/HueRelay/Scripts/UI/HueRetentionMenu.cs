@@ -50,7 +50,7 @@ namespace HueRelay
         public void OpenShortcut() { Open(HueRetentionKind.Shortcut); }
         private void Open(HueRetentionKind kind)
         {
-            if (Application.isPlaying && (!menu || !menu.IsVisible)) return;
+            if (Application.isPlaying && (!menu || !menu.IsVisible || menu.game.IsAdBreakActive)) return;
             if (IsOpen && selected == kind) return;
             entrance.Reset();
             menu.CloseSettings();

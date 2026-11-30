@@ -176,8 +176,10 @@ namespace HueRelay.Editor
                 Require(game.HintsRemaining == 0 && !game.IsPowerUpAdPending && game.IsPowerUpRefillOpen,
                     "Cancellation/stale callback rewarded the player or locked opt-in UI.");
                 game.ClosePowerUpRefill();
-                Inventory(game); Board(game); time += 11; ads.Tick(); backend.ready[0] = false;
+                Inventory(game); Board(game); time += 11; ads.Tick(); backend.ready[0] = false; backend.autoLoad = false;
                 game.Hint(); game.WatchPowerUpAd();
+                Require(game.IsPowerUpAdPending && ads.IsBusy, "An unloaded opt-in must wait visibly for loading.");
+                time += config.LoadTimeout + 1; ads.Tick();
                 Require(game.HintsRemaining == 0 && !game.IsPowerUpAdPending && !ads.IsBusy, "No-fill rewarded or locked the game.");
                 game.ClosePowerUpRefill();
 
@@ -236,13 +238,17 @@ namespace HueRelay.Editor
                 game.ContinueResult();
                 Require(game.LevelIndex == 3 && backend.shows == 1, "Next Level requested another ad.");
                 Result(game, false); int shown = backend.shows; game.ContinueResult();
-                Require(backend.shows == shown && !game.Over && !game.IsAdBreakActive, "Failure Retry showed an ad.");
+                Require(backend.shows == shown + 1 && game.IsAdBreakActive && game.Over, "Failure Retry did not request a video before restarting.");
+                backend.complete(HueAdOutcome.Cancelled);
+                Require(!game.Over && !game.IsAdBreakActive, "Cancelled Retry video blocked restart.");
 
                 time = 0; backend = new Backend(); ads.Initialize(game, config, backend, () => time); ads.Tick(); time = 120;
                 ads.RecordWin(); ads.RecordWin(); ads.RecordWin(); Result(game, false);
                 Require(!game.IsAdBreakActive && !ads.IsBusy && game.ModalVisible && backend.shows == 0,
                     "Failure must reveal its panel without an interstitial, even after previous wins.");
-                game.ContinueResult(); Require(backend.shows == 0 && !game.Over,"Retry requested another ad.");
+                game.ContinueResult(); Require(backend.shows == 1 && game.IsAdBreakActive,"Retry did not request its action video.");
+                backend.complete(HueAdOutcome.Cancelled);
+                Require(!game.Over, "Retry did not resume after its action video.");
 
                 time = 0; backend = new Backend(); ads.Initialize(game, config, backend, () => time); ads.Tick(); time = 120;
                 ads.RecordWin(); ads.RecordWin(); ads.RecordWin(); backend.ready[0] = false; Result(game, true); game.ContinueResult();
@@ -285,8 +291,10 @@ namespace HueRelay.Editor
                 ReviveChecks(game, ads, config);
                 VictoryTimingChecks(game, config);
                 AudioRecoveryChecks(game, ads, config);
+                RetryCancelledChecks(game, ads, config);
+                ActionVideoChecks(game, ads, config);
                 Directory.CreateDirectory("Logs/Ads");
-                File.WriteAllText("Logs/Ads/runtime-checks.txt", "PASS: " + checks + " checks: preload without showing; explicit opt-in; no early grant; exactly-once +1 persisted reward; cancellation/stale callbacks; no-fill; rewarded-only preload/show; every-win pre-result video from level 3 without rewards or time cooldown; no automatic failure/Retry ads; opt-in revive +3, duplicate/cancel/no-fill/timeout/stale callback protection; half-second post-jet victory delay; skip unloaded; timeout/late-close recovery; show exceptions; audio recovery across all outcomes and both OnShow/OnClose orders; foreground gating; disabled sound/vibration preferences preserved. Player inventory and tutorial flag restored.\n");
+                File.WriteAllText("Logs/Ads/runtime-checks.txt", "PASS: " + checks + " checks: preload without showing; explicit opt-in; no early grant; exactly-once +1 persisted reward; cancellation/stale callbacks; no-fill; rewarded-only preload/show; every-win pre-result video from level 3 without rewards or time cooldown; no automatic failure-panel ad; per-click Settings/Pause/failure Retry/Home videos with no rewards or cooldown and exactly-once continuation; opt-in revive +3, duplicate/cancel/no-fill/timeout/stale callback protection; half-second post-jet victory delay; skip unloaded; timeout/late-close recovery; show exceptions; audio recovery across all outcomes and both OnShow/OnClose orders; foreground gating; disabled sound/vibration preferences preserved. Player inventory and tutorial flag restored.\n");
             }
             finally
             {
@@ -299,6 +307,122 @@ namespace HueRelay.Editor
                 ads.policy = originalPolicy; ads.enabled = true;
                 focusField.SetValue(ads, oldFocus);
                 UnityEngine.Object.DestroyImmediate(config);
+            }
+        }
+
+        private static void ActionVideoChecks(HueGame game, HueAds ads, HueAdPolicy config)
+        {
+            var menu = UnityEngine.Object.FindObjectOfType<HueMainMenu>(true);
+            foreach (string placement in new[] { "menu_settings", "game_pause", "failure_retry", "failure_home" })
+            foreach (var outcome in new[] { HueAdOutcome.Completed, HueAdOutcome.Cancelled,
+                HueAdOutcome.Failed, HueAdOutcome.TimedOut })
+            {
+                double time = 0;
+                var backend = new Backend(); ads.Initialize(game, config, backend, () => time); ads.Tick();
+                Inventory(game); Board(game);
+                ads.Pacing.RecordWin(); ads.Pacing.RecordRewardedActivity(time);
+                int wins = ads.Pacing.WinsSinceInterstitial;
+                Action click;
+                if (placement == "menu_settings") { menu.Show(); click = menu.OpenSettings; }
+                else if (placement == "game_pause") click = game.OpenPause;
+                else { Result(game, false); click = placement == "failure_home" ? (Action)game.ReturnHome : game.ContinueResult; }
+                click(); click();
+                Require(backend.shows == 1 && ads.IsBusy && game.IsAdBreakActive && backend.format == HueAdFormat.Rewarded,
+                    "Action video was suppressed by pacing or duplicated: " + placement);
+                Require(placement != "game_pause" || game.IsPaused, "Pause click did not immediately freeze gameplay.");
+                Require(placement != "menu_settings" || !menu.settingsOverlay.activeSelf, "Settings opened before the ad resolved.");
+                var close = backend.complete;
+                if (outcome == HueAdOutcome.TimedOut) { time += config.PlaybackTimeout + 1; ads.Tick(); }
+                else close(outcome);
+                close(HueAdOutcome.Completed);
+                Require(!ads.IsBusy && !game.IsAdBreakActive, "Action video did not release its lock.");
+                Require(placement == "menu_settings" ? menu.settingsOverlay.activeSelf
+                    : placement == "game_pause" ? game.IsPaused
+                    : placement == "failure_home" ? menu.IsVisible : !game.Over && game.Taps == 0,
+                    "Ad outcome/late callback blocked the requested action: " + placement + "/" + outcome);
+                Require(game.HintsRemaining == 0 && game.ErasersRemaining == 0 && game.ExtraMovesRemaining == 0
+                    && ads.Pacing.WinsSinceInterstitial == wins && ads.Pacing.InterstitialsThisSession == 0,
+                    "An action video granted rewards or modified victory pacing.");
+                // Repeat the same entry at the same clock time: every fresh click qualifies.
+                menu.CloseSettings(); if (game.IsPaused) game.ResumePause(); menu.HideForGameplay();
+                Board(game); ads.Tick();
+                if (placement == "menu_settings") menu.Show();
+                else if (placement.StartsWith("failure_")) Result(game, false);
+                click();
+                Require(backend.shows == 2, "Action video introduced a time or session cooldown.");
+                backend.complete(HueAdOutcome.Cancelled);
+                menu.CloseSettings(); if (game.IsPaused) game.ResumePause(); menu.HideForGameplay();
+            }
+            foreach (string placement in new[] { "menu_settings", "game_pause", "failure_retry", "failure_home" })
+            {
+                double time = 0; var backend = new Backend { autoLoad = false };
+                ads.Initialize(game, config, backend, () => time); Inventory(game); Board(game);
+                if (placement == "menu_settings") { menu.Show(); menu.OpenSettings(); }
+                else if (placement == "game_pause") game.OpenPause();
+                else { Result(game, false); if (placement == "failure_home") game.ReturnHome(); else game.ContinueResult(); }
+                Require(!ads.IsBusy && !game.IsAdBreakActive && backend.shows == 0,
+                    "No-fill action blocked navigation: " + placement);
+                Require(placement == "menu_settings" ? menu.settingsOverlay.activeSelf
+                    : placement == "game_pause" ? game.IsPaused
+                    : placement == "failure_home" ? menu.IsVisible : !game.Over,
+                    "No-fill action did not continue: " + placement);
+                menu.CloseSettings(); if (game.IsPaused) game.ResumePause(); menu.HideForGameplay();
+            }
+            game.StartLevel(3);
+        }
+
+        private static void RetryCancelledChecks(HueGame game, HueAds ads, HueAdPolicy config)
+        {
+            foreach (bool revive in new[] { false, true })
+            foreach (var outcome in new[] { HueAdOutcome.Cancelled, HueAdOutcome.Failed, HueAdOutcome.TimedOut })
+            {
+                double time = 0;
+                var backend = new Backend(); ads.Initialize(game, config, backend, () => time); ads.Tick();
+                Inventory(game);
+                if (revive) ReviveFailure(game); else { Board(game); game.Hint(); }
+                int limit = game.Limit;
+                Action watch = revive ? (Action)game.WatchReviveAd : game.WatchPowerUpAd;
+                watch(); var stale = backend.complete;
+                if (outcome == HueAdOutcome.TimedOut) { time += config.PlaybackTimeout + 1; ads.Tick(); }
+                else stale(outcome);
+                Require(!ads.IsBusy && game.HintsRemaining == 0 && game.Limit == limit,
+                    "Incomplete ad granted a reward or kept its lock.");
+                backend.autoLoad = false;
+                watch(); watch();
+                Require(ads.IsBusy && backend.shows == 1 && (revive ? game.IsReviveAdPending : game.IsPowerUpAdPending),
+                    "Immediate retry must wait for a new ad without cooldown or duplicate playback: " + outcome);
+                stale(HueAdOutcome.Completed);
+                Require(game.HintsRemaining == 0 && game.Limit == limit && ads.IsBusy,
+                    "A cancelled video's late success completed the new request.");
+                backend.SetVisible(false); backend.ready[0] = true; ads.Tick();
+                Require(backend.shows == 1, "A queued retry started in the background.");
+                backend.SetVisible(true); ads.Tick();
+                Require(backend.shows == 2 && ads.IsBusy, "A loaded retry did not automatically continue exactly once.");
+                var done = backend.complete; done(HueAdOutcome.Completed); done(HueAdOutcome.Completed);
+                Require(!ads.IsBusy && (revive ? game.Limit == limit + 3 && !game.Over : game.HintsRemaining == 1),
+                    "Retry completion did not pay exactly once.");
+                // Completed-video pacing remains, but rejected clicks cannot move its deadline.
+                Inventory(game);
+                if (revive) ReviveFailure(game); else { Board(game); game.Hint(); }
+                time += 1; watch();
+                time += 8; watch();
+                Require(!ads.IsBusy && backend.shows == 2, "Completed-video cooldown was bypassed.");
+                backend.ready[0] = true; time += 1; watch();
+                Require(ads.IsBusy && backend.shows == 3, "Blocked clicks extended the completed-video cooldown.");
+                backend.complete(HueAdOutcome.Cancelled);
+                if (!revive) game.ClosePowerUpRefill();
+            }
+            foreach (bool revive in new[] { false, true })
+            {
+                double time = 0;
+                var backend = new Backend { autoLoad = false };
+                ads.Initialize(game, config, backend, () => time); Inventory(game);
+                if (revive) { ReviveFailure(game); game.WatchReviveAd(); }
+                else { Board(game); game.Hint(); game.WatchPowerUpAd(); }
+                Require(ads.IsBusy, "Unloaded request did not enter a visible wait state.");
+                game.ResetGame(); backend.ready[0] = true; ads.Tick();
+                Require(!ads.IsBusy && backend.shows == 0 && game.HintsRemaining == 0 && !game.Over,
+                    "A load finishing after restart played or rewarded an obsolete request.");
             }
         }
 
@@ -418,7 +542,9 @@ namespace HueRelay.Editor
                     "Unsuccessful revive left result buttons locked.");
             }
             time = 0; backend = new Backend(); ads.Initialize(game, config, backend, () => time); ads.Tick(); time = 120;
-            ReviveFailure(game); backend.ready[0] = false; game.WatchReviveAd();
+            ReviveFailure(game); backend.ready[0] = false; backend.autoLoad = false; game.WatchReviveAd();
+            Require(game.IsReviveAdPending && ads.IsBusy, "Unloaded revive must wait for loading.");
+            time += config.LoadTimeout + 1; ads.Tick();
             Require(backend.shows == 0 && !game.IsReviveAdPending && game.Over && game.Limit == limit, "No-fill revive blocked the UI or granted moves.");
 
             time = 0; backend = new Backend(); ads.Initialize(game, config, backend, () => time); ads.Tick(); time = 120;

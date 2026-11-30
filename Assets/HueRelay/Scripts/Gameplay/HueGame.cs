@@ -415,7 +415,8 @@ namespace HueRelay
             if (adBreakActive || revivePending) return;
             if (mainMenu && mainMenu.IsPauseSettingsOpen) return;
             if ((!sheetVisible && !IsPaused) || generating) return;
-            ReturnHomeNow();
+            if (sheetVisible && Over && !Won) RunActionAd("failure_home", ReturnHomeNow);
+            else ReturnHomeNow();
         }
 
         private void ReturnHomeNow()
@@ -757,7 +758,8 @@ namespace HueRelay
             if (enabled && root && P != null && LevelCount > 0 && !generating && tut < 0 && !adBreakActive && !revivePending)
             {
                 telemetry?.Leave("retry");
-                ResetGame();
+                if (sheetVisible && Over && !Won) RunActionAd("failure_retry", ResetGame);
+                else ResetGame();
             }
         }
 
@@ -773,7 +775,8 @@ namespace HueRelay
         {
             if (generating || !sheetVisible || adBreakActive || revivePending)
                 return;
-            ContinueResultNow();
+            if (Over && !Won) RunActionAd("failure_retry", ContinueResultNow);
+            else ContinueResultNow();
         }
 
         private void ContinueResultNow()
