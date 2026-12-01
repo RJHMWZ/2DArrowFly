@@ -115,11 +115,18 @@ namespace HueRelay
             Track(value ? "session_resume" : "session_background", "ad_in_progress", adActive ? 1 : 0);
             if (!value) SaveCheckpoint();
             Flush();
+            FlushDestination();
+        }
+        private static void FlushDestination()
+        {
+#if !UNITY_EDITOR && !UNITY_LUNA
+            IvySdk.Tracker.EventTracker.Flush();
+#endif
         }
         public void EndSession()
         {
             if (ended) return;
-            Track("session_end"); SaveCheckpoint(); Flush(); ended = true;
+            Track("session_end"); SaveCheckpoint(); Flush(); FlushDestination(); ended = true;
         }
         private void SaveCheckpoint()
         {

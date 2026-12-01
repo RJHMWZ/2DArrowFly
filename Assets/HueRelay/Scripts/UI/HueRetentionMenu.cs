@@ -56,6 +56,7 @@ namespace HueRelay
             menu.CloseSettings();
             selected = kind;
             overlay.SetActive(true);
+            if (Application.isPlaying) menu.game.TrackGameEvent("retention_guide_open", "entry", kind.ToString());
             overlay.transform.SetAsLastSibling();
             if (Application.isPlaying) retention.Refresh();
             Refresh();
@@ -67,6 +68,8 @@ namespace HueRelay
 
         public void Close()
         {
+            if (Application.isPlaying && IsOpen && menu && menu.game)
+                menu.game.TrackGameEvent("retention_guide_close", "entry", selected.ToString());
             entrance.Reset();
             if (overlay) overlay.SetActive(false);
             if (Application.isPlaying && menu && menu.IsVisible && EventSystem.current)

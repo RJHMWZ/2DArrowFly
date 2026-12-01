@@ -152,12 +152,14 @@ namespace HueRelay
             levelLabel.text = game.ResumeButtonLabel;
             SetCanvas(view.canvas, false);
             SetCanvas(menuCanvas, true);
+            if (Application.isPlaying) game.TrackGameEvent("home_shown");
             Layout(Screen.width, Screen.height, Screen.safeArea);
         }
 
         public void Play()
         {
             if (!IsVisible || game.IsAdBreakActive || settingsOverlay.activeSelf || RetentionMenu && RetentionMenu.IsOpen) return;
+            game.TrackGameEvent("play_click", "target_level", game.ResumeLevelIndex + 1);
             game.BeginFromMenu();
         }
 
@@ -190,6 +192,7 @@ namespace HueRelay
             if (RetentionMenu) RetentionMenu.Close();
             settingsOverlay.transform.SetAsLastSibling();
             settingsOverlay.SetActive(true); RefreshSettings();
+            if (Application.isPlaying) game.TrackGameEvent("settings_open", "source", "home");
             Layout(Screen.width, Screen.height, Screen.safeArea);
             settingsEntrance.Begin(settingsCard, settingsOverlay.GetComponent<Image>(), Time.unscaledTime);
         }
@@ -218,6 +221,7 @@ namespace HueRelay
             var gameRaycaster = view.canvas.GetComponent<GraphicRaycaster>();
             if (gameRaycaster) gameRaycaster.enabled = false;
             settingsOverlay.SetActive(true);
+            if (Application.isPlaying) game.TrackGameEvent("settings_open", "source", "pause");
             RefreshSettings();
             Layout(Screen.width, Screen.height, Screen.safeArea);
             settingsEntrance.Begin(settingsCard, settingsOverlay.GetComponent<Image>(), Time.unscaledTime);
@@ -226,6 +230,8 @@ namespace HueRelay
 
         public void CloseSettings()
         {
+            if (Application.isPlaying && game && settingsOverlay && settingsOverlay.activeSelf)
+                game.TrackGameEvent("settings_close", "source", settingsFromPause ? "pause" : "home");
             settingsEntrance.Reset();
             if (settingsOverlay) settingsOverlay.SetActive(false);
             if (!settingsFromPause) return;
@@ -252,6 +258,7 @@ namespace HueRelay
         public void ToggleSound()
         {
             HueAudio.SoundEnabled = !HueAudio.SoundEnabled;
+            if (Application.isPlaying) game.TrackGameEvent("setting_change", "setting", "sound", "enabled", HueAudio.SoundEnabled ? 1 : 0);
             PlayerPrefs.SetInt("cc_sound", HueAudio.SoundEnabled ? 1 : 0);
             PlayerPrefs.Save();
             RefreshSettings();
@@ -259,6 +266,7 @@ namespace HueRelay
         public void ToggleVibration()
         {
             HueAudio.VibrationEnabled = !HueAudio.VibrationEnabled;
+            if (Application.isPlaying) game.TrackGameEvent("setting_change", "setting", "vibration", "enabled", HueAudio.VibrationEnabled ? 1 : 0);
             PlayerPrefs.SetInt("cc_vibration", HueAudio.VibrationEnabled ? 1 : 0);
             PlayerPrefs.Save();
             RefreshSettings();

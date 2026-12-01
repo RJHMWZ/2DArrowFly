@@ -1,151 +1,199 @@
 #if IVY_SDK_WX || IVY_SDK_DY || IVY_SDK_TT
-using IvySdk.Tracker;
+using System;
 using System.Collections;
 using System.Collections.Generic;
-using UnityEngine;
 using GravityEngine;
-using IvySdk.Utils;
 using GravitySDK.PC.Constant;
+using IvySdk.Utils;
+using Newtonsoft.Json;
+using UnityEngine;
 
-
-
-
-#if  GRAVITY_WECHAT_GAME_MODE || GRAVITY_BILIBILI_GAME_MODE || GRAVITY_MEITUAN_GAME_MODE
-using WeChatWASM;
-#elif GRAVITY_BYTEDANCE_GAME_MODE || GRAVITY_BYTEDANCE_CLOUD_MODE
-using StarkSDKSpace;
-#elif GRAVITY_BYTEDANCE_TT_GAME_MODE
-using TTSDK;
-#endif
-
-//引力
 namespace IvySdk.Attribute
 {
     public class GravityTracker
     {
-
-        private class MyInitializeCallback : IInitializeCallback
+        [Serializable]
+        private sealed class PendingEvent
         {
-            public void onFailed(string errorMsg)
-            {
-                Debug.LogError("初始化失败: " + errorMsg);
-            }
+            public string name;
+            public Dictionary<string, object> properties;
+            public DateTime utc;
+        }
 
-            public void onSuccess(Dictionary<string, object> responseJson)
+        private readonly string storageKey;
+        private readonly Queue<PendingEvent> pending = new Queue<PendingEvent>();
+        private bool ready, started, workerRunning, loginReported;
+        private int generation;
+        private string openId;
+        private IvySDKConfig.PlatformConfig config;
+        public bool IsReady => ready;
+        public int PendingCount => pending.Count;
+
+        public GravityTracker(string queueKey = "ivy_gravity_pending_v1")
+        {
+            storageKey = queueKey;
+            try
             {
-                Debug.Log("初始化成功");
-                foreach (var kv in responseJson)
+                var saved = JsonConvert.DeserializeObject<List<PendingEvent>>(PlayerPrefs.GetString(storageKey, "[]"));
+                if (saved != null)
+                    foreach (var item in saved)
+                        if (item != null && !string.IsNullOrEmpty(item.name) && pending.Count < 512) pending.Enqueue(item);
+            }
+            catch { Debug.LogWarning("[Gravity] Pending event cache could not be read."); }
+        }
+
+        public void InitWithOpenId(string id, IvySDKConfig.PlatformConfig platformConfig)
+        {
+            if (ready || workerRunning) return;
+            if (platformConfig == null || string.IsNullOrEmpty(platformConfig.gravityAccessToken) || string.IsNullOrEmpty(id))
+            {
+                Debug.LogError("[Gravity] Initialization requires an Access Token and platform OpenID.");
+                return;
+            }
+            openId = id;
+            config = platformConfig;
+#if !UNITY_EDITOR && !UNITY_LUNA
+            workerRunning = true;
+            HttpUtil.I.StartCoroutine(InitializeAndDrain());
+#endif
+        }
+
+        private IEnumerator InitializeAndDrain()
+        {
+            float delay = 2;
+            while (!ready)
+            {
+                int attempt = ++generation;
+                bool finished = false;
+                try
                 {
-                    Debug.Log($"{kv.Key}: {kv.Value}");
+                    if (!started)
+                    {
+                        var token = new GravityEngineAPI.Token(config.gravityAccessToken, openId, config.channel);
+                        token.foregroundSessionThreshold = 10;
+                        token.mode = GravityEngineAPI.SDKRunMode.NORMAL;
+#if IVY_SDK_TT
+                        token.isChina = false;
+#endif
+                        GravityEngineAPI.StartGravityEngine(token);
+                        GravityEngineAPI.EnableAutoTrack(AUTO_TRACK_EVENTS.MINI_GAME_ALL);
+                        started = true;
+                    }
+                    int version;
+                    if (!int.TryParse(config.versionCode, out version)) version = 1;
+                    GravityEngineAPI.Initialize(openId, openId, version, openId, false,
+                        new InitializeCallback(() =>
+                        {
+                            if (attempt != generation) return;
+                            ready = true;
+                            finished = true;
+                            Debug.Log("[Gravity] Initialization succeeded; draining pending events.");
+                        }, () =>
+                        {
+                            if (attempt != generation) return;
+                            finished = true;
+                            Debug.LogWarning("[Gravity] Initialization failed; events retained for retry.");
+                        }));
+                }
+                catch { finished = true; Debug.LogWarning("[Gravity] Initialization deferred; events retained."); }
+                float deadline = Time.realtimeSinceStartup + 35;
+                while (!finished && Time.realtimeSinceStartup < deadline) yield return null;
+                if (!ready)
+                {
+                    generation++; // Ignore late responses from a timed-out request.
+                    yield return new WaitForSecondsRealtime(delay);
+                    delay = Mathf.Min(delay * 2, 30);
                 }
             }
+            ReportRegister();
+            while (true)
+            {
+                Drain();
+                yield return new WaitForSecondsRealtime(5);
+            }
         }
 
-        private bool is_initialized = false;
-
-
-        public void InitWithOpenId(string openId, IvySDKConfig.PlatformConfig platformConfig)
+        private sealed class InitializeCallback : IInitializeCallback
         {
-            if (is_initialized) return;
-#if GRAVITY_WECHAT_GAME_MODE || GRAVITY_BILIBILI_GAME_MODE || GRAVITY_MEITUAN_GAME_MODE
-            //微信小游戏示例
-            //设置实例参数并启动引擎，将以下三个参数修改成您应用对应的参数，参数可以在引力后台--管理中心--应用管理中查看
-             string accessToken = platformConfig.gravityAccessToken;
-            if (string.IsNullOrEmpty(accessToken) || string.IsNullOrEmpty(openId))
-            {
-                IvyLog.e($"invalid param for init gravity engine: {openId}; {accessToken}");
-                return;
-            }
-
-             // 启动引力引擎
-            GravityEngineAPI.Token token = new GravityEngineAPI.Token(accessToken, openId, platformConfig.channel);
-            //设置前台会话阀值（频繁切换前后台，AppEnd时间会很小，可以设置这个值忽略这种操作）当AppEnd发生时，事件少于设置的time，会忽略计时
-            token.foregroundSessionThreshold = 10;
-            token.mode = GravityEngineAPI.SDKRunMode.NORMAL;
-            token.enableIMEI = true;
-            token.enableOAID = true;
-            token.enableAndroidId = true;
-            token.enableMAC = true;
-            // 启动引力引擎
-            GravityEngineAPI.StartGravityEngine(token);
-            // 微信小游戏开启自动采集，并设置自定属性
-            GravityEngineAPI.EnableAutoTrack(AUTO_TRACK_EVENTS.MINI_GAME_ALL, new Dictionary<string, object>()
-            {
-                {"auto_track_key", "auto_track_value"} // 静态属性
-            });
-            is_initialized = true;
-            GravityEngineAPI.Initialize(openId, openId, int.Parse(platformConfig.versionCode), openId, false, new MyInitializeCallback());
-#elif GRAVITY_BYTEDANCE_GAME_MODE || GRAVITY_BYTEDANCE_CLOUD_MODE || GRAVITY_BYTEDANCE_TT_GAME_MODE
-            //抖音小游戏示例
-            //设置实例参数并启动引擎，将以下三个参数修改成您应用对应的参数，参数可以在引力后台--管理中心--应用管理中查看
-            string accessToken = platformConfig.gravityAccessToken;
-            if (string.IsNullOrEmpty(accessToken) || string.IsNullOrEmpty(openId))
-            {
-                IvyLog.e($"invalid param for init gravity engine: {openId}; {accessToken}");
-                return;
-            }
-
-            // 启动引力引擎
-            GravityEngineAPI.Token token = new GravityEngineAPI.Token(accessToken, openId, platformConfig.channel);
-            //设置前台会话阀值（频繁切换前后台，AppEnd时间会很小，可以设置这个值忽略这种操作）当AppEnd发生时，事件少于设置的time，会忽略计时
-            token.foregroundSessionThreshold = 10;
-            token.mode = GravityEngineAPI.SDKRunMode.NORMAL;
-            token.enableIMEI = true;
-            token.enableOAID = true;
-            token.enableAndroidId = true;
-            token.enableMAC = true;
-            token.clientId = openId;
-#if IVY_SDK_DY
-            token.isChina = true;
-#elif IVY_SDK_TT
-            token.isChina = false;
-#endif
-            // 启动引力引擎
-            GravityEngineAPI.StartGravityEngine(token);
-
-            // 抖音小游戏开启自动采集，并设置自定属性
-            GravityEngineAPI.EnableAutoTrack(AUTO_TRACK_EVENTS.MINI_GAME_ALL, new Dictionary<string, object>()
-            {
-                {"auto_track_key", "auto_track_value"} // 静态属性
-            });
-            is_initialized = true;
-            GravityEngineAPI.Initialize(openId, openId, int.Parse(platformConfig.versionCode), openId, false, new MyInitializeCallback());
-#endif
+            private readonly Action success, failure;
+            public InitializeCallback(Action success, Action failure) { this.success = success; this.failure = failure; }
+            public void onSuccess(Dictionary<string, object> responseJson) { success(); }
+            public void onFailed(string errorMsg) { failure(); }
         }
 
-        public void Login(string open_id)
-        {
-            if (is_initialized)
-            {
-                GravityEngineAPI.Login(open_id);
-            }
-        }
+        public void Login(string id) { if (ready) GravityEngineAPI.Login(id); }
 
         public void ReportRegister()
         {
-            if (!is_initialized) return;
-            GravityEngineAPI.TrackMPRegister();
+            if (!ready || loginReported) return;
+            string key = "ivy_gravity_registered_v1_" + openId;
+            if (PlayerPrefs.GetInt(key, 0) == 0)
+            {
+                GravityEngineAPI.TrackMPRegister();
+                PlayerPrefs.SetInt(key, 1);
+                PlayerPrefs.Save();
+            }
             GravityEngineAPI.TrackMPLogin();
+            loginReported = true;
         }
 
-        public void ReportPayment(int payAmount, string payType, string orderId, string payReason, string payMethod)
+        public void ReportPayment(int amount, string type, string orderId, string reason, string method)
         {
-            if (!is_initialized) return;
-            GravityEngineAPI.TrackPayEvent(payAmount, payType, orderId, payReason, payMethod);
+            if (ready) GravityEngineAPI.TrackPayEvent(amount, type, orderId, reason, method);
         }
 
-        public void ReportAdShow(string adUnionType, string adPlacementId, string adSourceId, string adType, string adnType, float ecpm)
+        public void ReportAdShow(string union, string placement, string source, string type, string adn, float ecpm)
         {
-            if (!is_initialized) return;
-            GravityEngineAPI.TrackMiniGameAdShowEvent(adUnionType, adPlacementId);
+            if (ready) GravityEngineAPI.TrackMiniGameAdShowEvent(union, placement);
         }
 
         public void Report(string eventKey, Dictionary<string, object> paramMap)
         {
-            if (!is_initialized) return;
-            GravityEngineAPI.Track(eventKey, paramMap);
+            var properties = paramMap == null ? new Dictionary<string, object>() : new Dictionary<string, object>(paramMap);
+            if (!properties.ContainsKey("event_id")) properties["event_id"] = Guid.NewGuid().ToString("N");
+            if (!properties.ContainsKey("timestamp_utc")) properties["timestamp_utc"] = DateTime.UtcNow.ToString("o");
+            if (pending.Count >= 512)
+            {
+                pending.Dequeue();
+                Debug.LogWarning("[Gravity] Pending queue full; oldest event removed.");
+            }
+            DateTime occurred = DateTime.UtcNow;
+            if (properties.TryGetValue("timestamp_utc", out var timestamp)
+                && DateTime.TryParse(Convert.ToString(timestamp), null, System.Globalization.DateTimeStyles.RoundtripKind, out var parsed))
+                occurred = parsed.ToUniversalTime();
+            pending.Enqueue(new PendingEvent { name = eventKey, properties = properties, utc = occurred });
+            Save();
+            if (ready) Drain();
         }
 
+        private void Save()
+        {
+            try
+            {
+                PlayerPrefs.SetString(storageKey, JsonConvert.SerializeObject(pending));
+                PlayerPrefs.Save();
+            }
+            catch { Debug.LogWarning("[Gravity] Local storage unavailable; events remain in memory."); }
+        }
+
+        private void Drain()
+        {
+            if (!ready) return;
+            try
+            {
+                while (pending.Count > 0)
+                {
+                    var item = pending.Peek();
+                    GravityEngineAPI.Track(item.name, item.properties, item.utc, TimeZoneInfo.Utc);
+                    pending.Dequeue();
+                    Save(); // SDK owns its event cache after handoff.
+                }
+                GravityEngineAPI.Flush();
+            }
+            catch { Debug.LogWarning("[Gravity] Event handoff deferred; pending events retained."); }
+        }
+
+        public void Flush() { if (ready) Drain(); else Save(); }
     }
 }
 #endif

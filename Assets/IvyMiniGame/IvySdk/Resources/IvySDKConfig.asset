@@ -42,7 +42,7 @@ MonoBehaviour:
     rewardedAds: []
   tt:
     enable: 1
-    appName: Arrow Tones！
+    appName: "Arrow Tones\uFF01"
     appId: 21008
     channel: TT
     versionCode: 1
@@ -50,7 +50,7 @@ MonoBehaviour:
     packageName: com.combo.arrows.tt
     debug: 1
     miMasterAppId: 
-    gravityAccessToken: plne40MfszQiblyxrwjkuP3KvitdByhf
+    gravityAccessToken: PwR8tKy9dQV4couuCqszghOk5ELHaDjs
     bannerAds: []
     interstitialAds: []
     rewardedAds: []

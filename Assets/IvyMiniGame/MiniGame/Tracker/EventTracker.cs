@@ -23,9 +23,24 @@ namespace IvySdk.Tracker
         private static Attribute.GravityTracker gravity_tracker;
 #endif
 
-        [RuntimeInitializeOnLoadMethod]
+        private static bool initialized;
+
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+        static void ResetRuntime()
+        {
+            tracker = null;
+            trackerInit = null;
+            user_property.Clear();
+            initialized = false;
+#if IVY_SDK_WX || IVY_SDK_DY || IVY_SDK_TT
+            gravity_tracker = null;
+#endif
+        }
+
         static void OnRuntimeInit()
         {
+            if (initialized) return;
+            initialized = true;
 #if IVY_SDK_DY
             var byteInstance = new ByteTracker();
             tracker += byteInstance.report;
@@ -49,6 +64,7 @@ namespace IvySdk.Tracker
 
         internal static void InitTrack()
         {
+            OnRuntimeInit();
             trackerInit?.Invoke();
         }
 
@@ -56,7 +72,7 @@ namespace IvySdk.Tracker
         {
             try
             {
-                user_property.TryAdd(key, value);
+                user_property[key] = value;
             }catch{ }
         }
 
@@ -81,9 +97,23 @@ namespace IvySdk.Tracker
             {
                 merged[kv.Key] = kv.Value;
             }
-            tracker?.Invoke(eventKey, merged);
 #if IVY_SDK_WX || IVY_SDK_DY || IVY_SDK_TT
-            gravity_tracker?.Report(eventKey, merged);
+#if !UNITY_EDITOR && !UNITY_LUNA
+            if (gravity_tracker == null) gravity_tracker = new Attribute.GravityTracker();
+            gravity_tracker.Report(eventKey, merged);
+#endif
+#endif
+            // One destination failing must not block another or duplicate its event.
+            if (tracker != null)
+                foreach (Action<string, Dictionary<string, object>> destination in tracker.GetInvocationList())
+                    try { destination(eventKey, new Dictionary<string, object>(merged)); }
+                    catch { Debug.LogWarning("[Analytics] A secondary destination failed; Gravity event is retained."); }
+        }
+
+        public static void Flush()
+        {
+#if IVY_SDK_WX || IVY_SDK_DY || IVY_SDK_TT
+            gravity_tracker?.Flush();
 #endif
         }
 

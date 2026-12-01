@@ -295,8 +295,8 @@ namespace GravitySDK.PC.GravityTurbo
 
             var url = GravityHost + "/event_center/api/v1/user/initialize/?access_token=" + _accessToken +
                       "&client_id=" + code_client_id;
-            Debug.Log("url is " + url);
-            Debug.Log("body is " + body);
+            // Do not log a URL containing the Access Token.
+            // Initialization payload includes user identifiers.
             UnityWebRequestMgr.Instance.Post(url, registerRequestDir, (request =>
                 {
                     string responseText = request.downloadHandler.text;

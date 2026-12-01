@@ -132,6 +132,59 @@ namespace HueRelay.Editor
             }
         }
 
+        // Offline checks: no platform login and no production analytics requests.
+        public static void BatchAnalyticsValidation()
+        {
+            PlayerSettings.companyName = "HueRelayValidation";
+            PlayerSettings.productName = "AnalyticsChecks";
+            try
+            {
+                AnalyticsChecks();
+#if IVY_SDK_TT
+                string key = "ivy_gravity_validation_" + Guid.NewGuid().ToString("N");
+                try
+                {
+                    var queue = new IvySdk.Attribute.GravityTracker(key);
+                    var fields = new Dictionary<string, object> { { "level", 3 }, { "active_sec", 1.25 }, { "result", "failed" } };
+                    queue.Report("level_end", fields);
+                    fields["level"] = 99;
+                    queue.Report("session_background", null);
+                    Require(!queue.IsReady && queue.PendingCount == 2, "Pre-login events must wait for initialization.");
+                    var restored = new IvySdk.Attribute.GravityTracker(key);
+                    Require(restored.PendingCount == 2, "Pending events did not survive restart.");
+                    var saved = Newtonsoft.Json.Linq.JArray.Parse(PlayerPrefs.GetString(key));
+                    Require((int)saved[0]["properties"]["level"] == 3, "Queued properties changed after collection.");
+                    Require((double)saved[0]["properties"]["active_sec"] == 1.25, "Numeric property type was lost.");
+                    Require(saved.All(e => e["properties"]["event_id"] != null && e["utc"] != null), "Missing queued event identity/time.");
+                }
+                finally { PlayerPrefs.DeleteKey(key); PlayerPrefs.Save(); }
+                var trackerType = typeof(IvySdk.Tracker.EventTracker);
+                var sinkField = trackerType.GetField("tracker", BindingFlags.Static | BindingFlags.NonPublic);
+                var original = sinkField.GetValue(null);
+                int received = 0;
+                Action<string, Dictionary<string, object>> failing = (_, __) => { throw new Exception("Expected test failure"); };
+                Action<string, Dictionary<string, object>> succeeding = (_, fields) => { received++; Require(!fields.ContainsKey("mutated"), "Sinks share mutable data."); };
+                Action<string, Dictionary<string, object>> mutating = (_, fields) => { fields["mutated"] = true; };
+                try
+                {
+                    sinkField.SetValue(null, failing + mutating + succeeding);
+                    IvySdk.Tracker.EventTracker.TrackEvent("offline_validation", new Dictionary<string, object>());
+                    Require(received == 1, "Failing secondary sink blocked the next destination.");
+                }
+                finally { sinkField.SetValue(null, original); }
+                var config = Resources.Load<IvySDKConfig>("IvySDKConfig");
+                Require(config != null && config.tt.enable && !string.IsNullOrEmpty(config.tt.gravityAccessToken), "Missing active TikTok Gravity config.");
+                Require(config.tt.gravityAccessToken == GravityEngineAutoConfig.accessToken && !GravityEngineAutoConfig.isChina,
+                    "Gravity runtime/auto config do not match.");
+#endif
+                Directory.CreateDirectory("Logs/MiniGameValidation");
+                File.WriteAllText("Logs/MiniGameValidation/analytics.txt",
+                    "PASS: session/attempt IDs; first-action/result/lifecycle deduplication; revive final result; checkpoint recovery; persistent pre-login queue; property snapshots and numeric values; isolated secondary destinations; active TikTok configuration. Offline only; no server delivery claim.");
+                EditorApplication.Exit(0);
+            }
+            catch (Exception e) { Debug.LogException(e); EditorApplication.Exit(1); }
+        }
+
         private static void AnalyticsChecks()
         {
             string id = Guid.NewGuid().ToString("N"), prefix = "cc_feature_" + id;

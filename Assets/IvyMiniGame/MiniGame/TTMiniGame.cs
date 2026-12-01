@@ -90,6 +90,9 @@ public class TTMiniGame : IMiniGame
                         EventTracker.AddUserProperty("open_id", userInfo.open_id);
                     }
                 }
+                EventTracker.AddUserProperty("channel", config.channel);
+                EventTracker.AddUserProperty("app_version", config.versionName);
+                EventTracker.AddUserProperty("package_name", config.packageName);
                 var open_times = GetLocalIntSync("open_times", 0) + 1;
                 SetLocalInt("open_times", open_times);
                 if (open_times == 1)
@@ -100,7 +103,7 @@ public class TTMiniGame : IMiniGame
 
                 AdManager.InitAdManager(config);
 
-                IsLogin(null);
+                HttpUtil.I.StartCoroutine(EnsureAnalyticsLogin());
                 action?.Invoke(true);
             }
             else
@@ -114,6 +117,43 @@ public class TTMiniGame : IMiniGame
                 action?.Invoke(false);
             }
         });
+    }
+
+    private IEnumerator EnsureAnalyticsLogin()
+    {
+#if UNITY_EDITOR || UNITY_LUNA
+        yield break;
+#else
+        bool loggedIn = false;
+        bool refreshFinished = false;
+        IsLogin(value => { loggedIn = value; refreshFinished = true; });
+        while (!refreshFinished) yield return null;
+        int attempt = 0;
+        float delay = 2;
+        while (!loggedIn)
+        {
+            attempt++;
+            EventTracker.TrackEvent("sdk_login_start", new Dictionary<string, object> { { "login_attempt", attempt } });
+            bool finished = false;
+            Login(_ => { loggedIn = true; finished = true; }, _ => { finished = true; });
+            while (!finished) yield return null;
+            if (!loggedIn)
+            {
+                EventTracker.TrackEvent("sdk_login_failed", new Dictionary<string, object> { { "login_attempt", attempt } });
+                Debug.LogWarning("[Analytics] TikTok login failed; verify login service configuration and request domains. Retrying.");
+                yield return new WaitForSecondsRealtime(delay);
+                delay = Mathf.Min(delay * 2, 30);
+            }
+        }
+#endif
+    }
+
+    private void InitializeAnalyticsIdentity(string method)
+    {
+        EventTracker.AddUserProperty("open_id", userInfo.open_id);
+        EventTracker.InitGravityWithOpenId(userInfo.open_id, config);
+        EventTracker.ReportRegister();
+        EventTracker.TrackEvent("sdk_user_login", new Dictionary<string, object> { { "login_method", method } });
     }
 
     private void RegisterAppLifecycle()
@@ -222,9 +262,8 @@ public class TTMiniGame : IMiniGame
 
                                     SetLocalString("user_info", str);
 
+                                    InitializeAnalyticsIdentity("refresh");
                                     preLogin?.Invoke(true);
-                                    EventTracker.InitGravityWithOpenId(userInfo.open_id, config);
-                                    EventTracker.ReportRegister();
                                 }
                                 else
                                 {
@@ -300,13 +339,8 @@ public class TTMiniGame : IMiniGame
 
                                 SetLocalString("user_info", str);
 
+                                InitializeAnalyticsIdentity("login");
                                 loginSuccess?.Invoke(str);
-
-                                EventTracker.InitGravityWithOpenId(userInfo.open_id, config);
-                                EventTracker.ReportRegister();
-                                EventTracker.AddUserProperty("open_id", open_id);
-                              
-                                EventTracker.TrackEvent("sdk_user_login", new Dictionary<string, object>());
                             }
                             else
                             {

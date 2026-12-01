@@ -702,7 +702,6 @@ namespace HueRelay
         {
             if (IsRuntimeDebugOpen) return;
             ResetIdleMoveGuide();
-            telemetry?.FirstAction();
             if (IsPaused || refillOpen || IsUndoing) return;
             if (IsChoosingErase)
             {
@@ -737,10 +736,12 @@ namespace HueRelay
                 return;
             hintId = -1;
             BeginUndoStep(bi);
+            telemetry?.FirstAction();
             Taps++;
             int em = Mask;
             foreach (int i in q)
                 em &= ~(1 << i);
+            TrackGameEvent("arrow_tap", "arrow_id", bi, "blocked", IsFree(P, em, bi) ? 0 : 1);
             if (IsFree(P, em, bi))
             {
                 if (!busy)
@@ -814,7 +815,6 @@ namespace HueRelay
 #if UNITY_EDITOR || DEVELOPMENT_BUILD || (IVY_SDK_TT && TTSDK_LOG_DEBUG)
             if (runtimeDebugPanel && runtimeDebugPanel.BlocksPointer(p, pixelScale)) return;
 #endif
-            telemetry?.FirstAction();
             ResetIdleMoveGuide();
             if (adBreakActive || IsPaused || refillOpen || Time.frameCount == resumedFrame || Time.frameCount == tutorialAdvancedFrame || generating)
                 return;
