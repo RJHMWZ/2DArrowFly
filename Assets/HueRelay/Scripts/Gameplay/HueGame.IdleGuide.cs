@@ -32,7 +32,6 @@ namespace HueRelay
             if (input || !available) { ResetIdleMoveGuide(); return; }
             idleMoveSeconds += Mathf.Max(0, delta);
             bool guide = idleMoveSeconds >= 5;
-            if (guide && !idleMoveGuide) TrackGameEvent("idle_move_nudge");
             idleMoveGuide = guide;
             sceneView.SetMoveNudge(guide, idleMoveSeconds - 5);
             if (guide)

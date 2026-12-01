@@ -1,4 +1,3 @@
-using System;
 using UnityEngine;
 
 namespace HueRelay
@@ -19,7 +18,6 @@ namespace HueRelay
             if (!pauseMenu || !pauseMenu.ResolveBindings()) return;
             pauseStarted = Time.unscaledTime;
             IsPaused = true;
-            TrackGameEvent("pause_open");
             pauseMenu.Show(this);
             RunActionAd("game_pause", () => { });
         }
@@ -29,7 +27,6 @@ namespace HueRelay
             if (!IsPaused || adBreakActive || (mainMenu && mainMenu.IsPauseSettingsOpen)) return;
             pausedDuration += Time.unscaledTime - pauseStarted;
             IsPaused = false;
-            TrackGameEvent("pause_close", "pause_sec", Math.Round(Time.unscaledTime - pauseStarted, 2));
             resumedFrame = Time.frameCount;
             if (pauseMenu) pauseMenu.Hide();
         }

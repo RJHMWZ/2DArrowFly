@@ -66,11 +66,9 @@ namespace HueRelay
             if (!initialized || !game) return;
             var state = State(kind);
             if (state.opening) return;
-            game.TrackGameEvent("retention_activate", "entry", kind.ToString());
             state.available = platform.Supports(kind, false);
             if (!state.available)
             {
-                game.TrackGameEvent("retention_open_result", "entry", kind.ToString(), "result", "Unavailable");
                 state.message = "This entry is unavailable on this device.\nYou can keep playing as usual.";
                 Changed?.Invoke(); return;
             }
@@ -83,7 +81,6 @@ namespace HueRelay
             {
                 if (!this || request != state.openRequest) return;
                 state.opening = false;
-                game.TrackGameEvent("retention_open_result", "entry", kind.ToString(), "result", result.ToString());
                 if (state.claimed) { Changed?.Invoke(); return; }
                 state.message = result == HueRetentionResult.Completed
                     ? (kind == HueRetentionKind.Profile ? "Return through Profile > Minis to get your Move tool."
@@ -108,8 +105,7 @@ namespace HueRelay
                 state.checking = false;
                 if (result == HueRetentionResult.Eligible)
                 {
-                    bool granted = game.TryClaimRetentionReward(kind);
-                    if (granted) game.TrackGameEvent("retention_reward", "entry", kind.ToString(), "amount", RewardAmount(kind), "powerup", "extra_moves");
+                    game.TryClaimRetentionReward(kind);
                     state.claimed = game.HasClaimedRetentionReward(kind);
                     if (state.claimed)
                     {
@@ -152,7 +148,6 @@ namespace HueRelay
                 }
                 if (expired)
                 {
-                    if (game) game.TrackGameEvent("retention_timeout", "entry", Array.IndexOf(states, state) == 0 ? "Profile" : "Shortcut");
                     state.message = "No response yet. You can retry or keep playing.";
                     Changed?.Invoke();
                 }

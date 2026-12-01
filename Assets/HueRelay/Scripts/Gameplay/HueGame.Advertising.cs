@@ -47,7 +47,6 @@ namespace HueRelay
             revivePending = true; reviveUnavailable = false; reviveStarted = Time.unscaledTime;
             int token = ++reviveRequest;
             ResetIdleMoveGuide();
-            TrackGameEvent("revive_request", "moves_added", 3);
             Render();
             Action<bool> completed = watched =>
             {
@@ -58,7 +57,6 @@ namespace HueRelay
                 if (!watched)
                 {
                     reviveUnavailable = true;
-                    TrackGameEvent("revive_unavailable");
                     Render(); return;
                 }
                 if (!Over || Won || !sheetVisible || Mask == 0) return;
@@ -68,8 +66,7 @@ namespace HueRelay
                 finishAt = -1; endAt = modalAt = -100; cachedModal = -1;
                 chipOverride = null; hintId = -1;
                 sceneView.HideTransient();
-                UpdateTelemetryValues();
-                telemetry?.Revive(3);
+                telemetry?.Revive();
                 Render();
             };
             if (!Ads) { completed(false); return; }

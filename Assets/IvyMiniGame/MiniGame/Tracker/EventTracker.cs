@@ -87,16 +87,7 @@ namespace IvySdk.Tracker
 
         public static void TrackEvent(string eventKey, Dictionary<string, object> paramMap)
         {
-            if (paramMap == null)
-            {
-                paramMap = new Dictionary<string, object>();
-            }
-            var merged = new Dictionary<string, object>(paramMap);
-
-            foreach (var kv in user_property)
-            {
-                merged[kv.Key] = kv.Value;
-            }
+            if (!TryGetCompanyParameters(eventKey, paramMap, out var merged)) return;
 #if IVY_SDK_WX || IVY_SDK_DY || IVY_SDK_TT
 #if !UNITY_EDITOR && !UNITY_LUNA
             if (gravity_tracker == null) gravity_tracker = new Attribute.GravityTracker();
@@ -108,6 +99,23 @@ namespace IvySdk.Tracker
                 foreach (Action<string, Dictionary<string, object>> destination in tracker.GetInvocationList())
                     try { destination(eventKey, new Dictionary<string, object>(merged)); }
                     catch { Debug.LogWarning("[Analytics] A secondary destination failed; Gravity event is retained."); }
+        }
+
+        public static bool TryGetCompanyParameters(string name, Dictionary<string, object> source,
+            out Dictionary<string, object> parameters)
+        {
+            parameters = null;
+            string key;
+            switch (name)
+            {
+                case "round_start": case "round_fail": case "round_pass": case "ingame_restart": key = "level"; break;
+                case "reward_shown": key = "ad_reward_type"; break;
+                default: return false;
+            }
+            if (source == null || !source.TryGetValue(key, out var raw) || !(raw is string value)
+                || string.IsNullOrWhiteSpace(value)) return false;
+            parameters = new Dictionary<string, object> { { key, value } };
+            return true;
         }
 
         public static void Flush()
@@ -156,15 +164,6 @@ namespace IvySdk.Tracker
 
         public static void ReportPayment(int payAmount, string payType, string orderId, string payReason, string payMethod)
         {
-            var obj = new Dictionary<string, object>();
-            obj.TryAdd("amount", payAmount);
-            obj.TryAdd("payType", payType);
-            obj.TryAdd("orderId", orderId);
-            obj.TryAdd("sku", payReason);
-            obj.TryAdd("payMethod", payMethod);
-
-            TrackEvent("sdk_payment", obj);
-
 #if IVY_SDK_WX || IVY_SDK_DY || IVY_SDK_TT
             gravity_tracker?.ReportPayment(payAmount, payType, orderId, payReason, payMethod);
 #endif

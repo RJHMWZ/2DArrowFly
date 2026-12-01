@@ -290,43 +290,52 @@ namespace GravitySDK.PC.GravityTurbo
         private static void RequestInitialize(IInitializeCallback initializeCallback, UnityWebRequestMgr.Callback callback, string currentClientId,
             Dictionary<string, object> registerRequestDir)
         {
-            var body = GE_MiniJson.Serialize(registerRequestDir);
             var code_client_id = Uri.EscapeDataString(currentClientId);
-
             var url = GravityHost + "/event_center/api/v1/user/initialize/?access_token=" + _accessToken +
                       "&client_id=" + code_client_id;
-            // Do not log a URL containing the Access Token.
-            // Initialization payload includes user identifiers.
-            UnityWebRequestMgr.Instance.Post(url, registerRequestDir, (request =>
+            UnityWebRequestMgr.Instance.Post(url, registerRequestDir, request =>
+            {
+                Dictionary<string, object> responseData;
+                string error = GetInitializeResponseError(request.responseCode,
+                    request.downloadHandler == null ? null : request.downloadHandler.text, out responseData);
+                if (error != null)
                 {
-                    string responseText = request.downloadHandler.text;
-                    Dictionary<string, object> res = GE_MiniJson.Deserialize(responseText);
-                    GravitySDKLogger.Print("response is " + responseText);
-                    if (res != null)
-                    {
-                        if (res.TryGetValue("code", out var re))
-                        {
-                            int code = Convert.ToInt32(re);
-                            if (code == 0)
-                            {
-                                if (res.TryGetValue("data", out object dataObj))
-                                {
-                                    initializeCallback?.onSuccess((Dictionary<string, object>) dataObj);
-                                }
-                                else
-                                {
-                                    initializeCallback?.onSuccess(new Dictionary<string, object>());
-                                }
-                                return;
-                            }
-                        }
-                    }
-
-                    initializeCallback?.onFailed("code is not 0, failed with msg " + res?["msg"]);
-                }), callback);
+                    initializeCallback?.onFailed(error);
+                    return;
+                }
+                initializeCallback?.onSuccess(responseData);
+            }, callback);
         }
-        
-        
+
+        // Only log status, business code and server message; never the response body or credential URL.
+        private static string GetInitializeResponseError(long httpStatus, string responseText,
+            out Dictionary<string, object> responseData)
+        {
+            responseData = null;
+            if (httpStatus == 0) return "http=0; request blocked, timed out or failed before an HTTP response";
+            try
+            {
+                var response = GE_MiniJson.Deserialize(responseText);
+                if (response == null || !response.TryGetValue("code", out var rawCode))
+                    return "http=" + httpStatus + "; missing business status in response";
+                int code = Convert.ToInt32(rawCode);
+                if (code != 0 || httpStatus < 200 || httpStatus >= 300)
+                {
+                    response.TryGetValue("msg", out var message);
+                    return "http=" + httpStatus + "; code=" + code + "; msg=" + Convert.ToString(message);
+                }
+                if (response.TryGetValue("data", out var data) && data != null)
+                {
+                    responseData = data as Dictionary<string, object>;
+                    if (responseData == null) return "http=" + httpStatus + "; invalid initialization data";
+                }
+                else responseData = new Dictionary<string, object>();
+                return null;
+            }
+            catch { return "http=" + httpStatus + "; invalid JSON initialization response"; }
+        }
+
+
         public static void GetOpenId(string sessionCode, string accessToken, IGetOpenIdCallback getOpenIdCallback)
         {
             string platformStr = GEMiniPlatformManager.platformStr();

@@ -89,7 +89,7 @@ namespace HueRelay.Editor
             Require(!(bool)guide.GetValue(game), "Unavailable gameplay accumulated idle time.");
             AnalyticsChecks();
             Directory.CreateDirectory("Logs/Features");
-            File.WriteAllText("Logs/Features/checks.txt", "PASS: ad pacing and runtime integration; one-item rewards; step-by-step move feedback; rewarded-only formats; every-win videos from level 3 without rewards or time cooldown; sequential path-return undo and overlapping-chain accounting; no automatic failure-panel ad; per-click Settings/Pause/failure Retry/Home video continuations; rewarded revive and victory delay; idle guide threshold/input restoration; analytics attempts, first action, result deduplication, background deduplication, retry/abandon, checkpoint recovery.\n");
+            File.WriteAllText("Logs/Features/checks.txt", "PASS: ad pacing and runtime integration; one-item rewards; step-by-step move feedback; rewarded-only formats; every-win videos from level 3 without rewards or time cooldown; sequential path-return undo and overlapping-chain accounting; no automatic failure-panel ad; per-click Settings/Pause/failure Retry/Home video continuations; rewarded revive and victory delay; idle guide threshold/input restoration; company-standard analytics (five events), string levels, round deduplication/revive/restart semantics, exact parameter schema; reward_shown video trigger placement/deduplication and no-fill/show-exception exclusion.\n");
         }
         private static void MoveCountFeedbackChecks()
         {
@@ -145,17 +145,21 @@ namespace HueRelay.Editor
                 try
                 {
                     var queue = new IvySdk.Attribute.GravityTracker(key);
-                    var fields = new Dictionary<string, object> { { "level", 3 }, { "active_sec", 1.25 }, { "result", "failed" } };
-                    queue.Report("level_end", fields);
-                    fields["level"] = 99;
+                    var fields = new Dictionary<string, object> { { "level", "level_3" }, { "old_extra_property", 1 } };
+                    queue.Report("round_fail", fields);
+                    fields["level"] = "level_99";
+                    queue.Report("reward_shown", new Dictionary<string, object> { { "ad_reward_type", "undo" } });
                     queue.Report("session_background", null);
                     Require(!queue.IsReady && queue.PendingCount == 2, "Pre-login events must wait for initialization.");
                     var restored = new IvySdk.Attribute.GravityTracker(key);
                     Require(restored.PendingCount == 2, "Pending events did not survive restart.");
                     var saved = Newtonsoft.Json.Linq.JArray.Parse(PlayerPrefs.GetString(key));
-                    Require((int)saved[0]["properties"]["level"] == 3, "Queued properties changed after collection.");
-                    Require((double)saved[0]["properties"]["active_sec"] == 1.25, "Numeric property type was lost.");
-                    Require(saved.All(e => e["properties"]["event_id"] != null && e["utc"] != null), "Missing queued event identity/time.");
+                    Require((string)saved[0]["properties"]["level"] == "level_3", "Queued properties changed after collection.");
+                    Require(((Newtonsoft.Json.Linq.JObject)saved[0]["properties"]).Count == 1, "Nonstandard property was queued.");
+                    Require(saved.All(e => e["utc"] != null), "Missing internal queued event time.");
+                    saved.Add(Newtonsoft.Json.Linq.JObject.Parse("{\"name\":\"level_end\",\"properties\":{\"level\":3}}"));
+                    PlayerPrefs.SetString(key, saved.ToString());
+                    Require(new IvySdk.Attribute.GravityTracker(key).PendingCount == 2, "Legacy event was restored.");
                 }
                 finally { PlayerPrefs.DeleteKey(key); PlayerPrefs.Save(); }
                 var trackerType = typeof(IvySdk.Tracker.EventTracker);
@@ -168,10 +172,32 @@ namespace HueRelay.Editor
                 try
                 {
                     sinkField.SetValue(null, failing + mutating + succeeding);
-                    IvySdk.Tracker.EventTracker.TrackEvent("offline_validation", new Dictionary<string, object>());
+                    IvySdk.Tracker.EventTracker.TrackEvent("round_start", new Dictionary<string, object> { { "level", "level_1" } });
                     Require(received == 1, "Failing secondary sink blocked the next destination.");
                 }
                 finally { sinkField.SetValue(null, original); }
+                var parser = typeof(GravitySDK.PC.GravityTurbo.GravityHelper).GetMethod("GetInitializeResponseError",
+                    BindingFlags.Static | BindingFlags.NonPublic);
+                Require(parser != null, "Initialization response diagnostics missing.");
+                object[] successArgs = { 200L, "{\"code\":0,\"data\":{}}", null };
+                Require(parser.Invoke(null, successArgs) == null && successArgs[2] != null, "Successful response was rejected.");
+                object[] unauthorizedArgs = { 200L, "{\"code\":2001,\"msg\":\"application not authorized\"}", null };
+                Require(((string)parser.Invoke(null, unauthorizedArgs)).Contains("code=2001"), "Authorization error code was lost.");
+                object[] networkArgs = { 0L, "", null };
+                Require(((string)parser.Invoke(null, networkArgs)).Contains("http=0"), "Transport failure has no diagnostic.");
+                object[] invalidArgs = { 502L, "<html>gateway error</html>", null };
+                Require(parser.Invoke(null, invalidArgs) != null, "Non-JSON response should fail without throwing.");
+                string diagnosticKey = "ivy_gravity_diagnostic_validation_" + Guid.NewGuid().ToString("N");
+                try
+                {
+                    var diagnosticTracker = new IvySdk.Attribute.GravityTracker(diagnosticKey);
+                    diagnosticTracker.InitWithOpenId("private_test_user", new IvySDKConfig.PlatformConfig { gravityAccessToken = "private_test_token" });
+                    var sanitize = diagnosticTracker.GetType().GetMethod("SafeDiagnostic", BindingFlags.Instance | BindingFlags.NonPublic);
+                    string safe = (string)sanitize.Invoke(diagnosticTracker, new object[] { "http=200; code=2001; access_token=private_test_token&client_id=private_test_user" });
+                    Require(safe.Contains("code=2001") && !safe.Contains("private_test_token") && !safe.Contains("private_test_user"),
+                        "Diagnostics leaked credentials or removed the business code.");
+                }
+                finally { PlayerPrefs.DeleteKey(diagnosticKey); PlayerPrefs.Save(); }
                 var config = Resources.Load<IvySDKConfig>("IvySDKConfig");
                 Require(config != null && config.tt.enable && !string.IsNullOrEmpty(config.tt.gravityAccessToken), "Missing active TikTok Gravity config.");
                 Require(config.tt.gravityAccessToken == GravityEngineAutoConfig.accessToken && !GravityEngineAutoConfig.isChina,
@@ -179,7 +205,7 @@ namespace HueRelay.Editor
 #endif
                 Directory.CreateDirectory("Logs/MiniGameValidation");
                 File.WriteAllText("Logs/MiniGameValidation/analytics.txt",
-                    "PASS: session/attempt IDs; first-action/result/lifecycle deduplication; revive final result; checkpoint recovery; persistent pre-login queue; property snapshots and numeric values; isolated secondary destinations; active TikTok configuration. Offline only; no server delivery claim.");
+                    "PASS: five company events only; string level IDs; restart/next-level/revive semantics; one event per round result; exact property schema; persistent pre-login queue; legacy events excluded; independent destinations; correct TikTok config; HTTP/business diagnostics and credential redaction. Offline only; no server delivery claim.");
                 EditorApplication.Exit(0);
             }
             catch (Exception e) { Debug.LogException(e); EditorApplication.Exit(1); }
@@ -187,55 +213,41 @@ namespace HueRelay.Editor
 
         private static void AnalyticsChecks()
         {
-            string id = Guid.NewGuid().ToString("N"), prefix = "cc_feature_" + id;
-            string storedPrefix = prefix + (Application.isBatchMode ? "__validation" : "");
             var events = new List<KeyValuePair<string, Dictionary<string, object>>>();
-            Action<string, Dictionary<string, object>> observer = (name, data) =>
-            {
-                if ((string)data["campaign_id"] == id) events.Add(new KeyValuePair<string, Dictionary<string, object>>(name, data));
-            };
+            Action<string, Dictionary<string, object>> observer = (name, fields) =>
+                events.Add(new KeyValuePair<string, Dictionary<string, object>>(name, fields));
             HueTelemetry.Observed += observer;
             try
             {
-                var t = new HueTelemetry(id, prefix);
-                t.Tick(true, true, 4, false, 0, 0, 8, 12);
-                t.FirstAction(); t.FirstAction();
-                t.Visibility(false, true); t.Visibility(false, true); t.Visibility(true, false);
-                t.UpdateValues(120, 8, 0, 2); t.Finish(false); t.Finish(false); t.Leave("retry"); t.Leave("retry");
-                t.Tick(true, true, 4, false, 0, 0, 8, 12); t.Leave("home"); t.EndSession(); t.EndSession();
-                Require(events.Count(e => e.Key == "level_start") == 2 && events.Count(e => e.Key == "level_first_action") == 1,
-                    "Attempts or first actions duplicated.");
-                Require(events.Count(e => e.Key == "level_end") == 1 && events.Count(e => e.Key == "level_abandon") == 1
-                    && events.Count(e => e.Key == "level_leave") == 2, "Result/abandon attribution is incorrect.");
-                Require(events.Count(e => e.Key == "session_background") == 1 && events.Count(e => e.Key == "session_end") == 1,
-                    "Lifecycle events duplicated.");
-                var starts = events.Where(e => e.Key == "level_start").Select(e => e.Value).ToArray();
-                Require((string)starts[0]["attempt_id"] != (string)starts[1]["attempt_id"] && (int)starts[1]["attempt_no"] == 2,
-                    "Retry reused its attempt identity.");
-                Require(events.All(e => e.Value.ContainsKey("event_id") && e.Value.ContainsKey("install_id")), "Missing event identity.");
-                new HueTelemetry(id, prefix).EndSession();
-                Require(events.Any(e => e.Key == "previous_session_checkpoint" && (int)e.Value["previous_level"] == 4),
-                    "Previous-session level checkpoint was lost.");
-                var revived = new HueTelemetry(id, prefix);
-                revived.Tick(true, true, 4, false, 240, 3, 0, 2);
-                revived.Finish(false);
-                string revivedAttempt = (string)events.Last(e => e.Key == "level_end").Value["attempt_id"];
-                revived.UpdateValues(240, 3, 3, 2); revived.Revive(3); revived.Revive(3);
-                Require(events.Count(e => e.Key == "level_revive") == 1
-                    && (string)events.Last(e => e.Key == "level_revive").Value["attempt_id"] == revivedAttempt,
-                    "Revive must resume the same attempt exactly once.");
-                revived.Finish(true); revived.Finish(true);
-                var final = events.Last(e => e.Key == "level_end").Value;
-                Require((string)final["result"] == "won" && (int)final["revive_count"] == 1,
-                    "A revived attempt did not record its eventual win.");
-                revived.EndSession();
+                var telemetry = new HueTelemetry();
+                Require(events.Count == 0, "Startup emitted an obsolete session event.");
+                telemetry.BeginRound("level_10"); telemetry.BeginRound("level_10");
+                telemetry.Finish(false); telemetry.Finish(false);
+                telemetry.Revive(); telemetry.Finish(true); telemetry.Finish(true);
+                telemetry.Restart(); // A resolved result is not an in-game restart.
+                telemetry.BeginRound("level_10"); telemetry.Restart(); telemetry.Restart();
+                telemetry.BeginRound("level_11"); telemetry.Leave(); // Next level/home is not restart.
+                foreach (var placement in new[] { "undo", "eraser", "extra_moves", "revive", "result_win", "game_pause" })
+                    telemetry.RewardShown(placement);
+                telemetry.Flush(); telemetry.EndSession();
+                Require(events.Count(e => e.Key == "round_start") == 3, "Round starts duplicated or lost.");
+                Require(events.Count(e => e.Key == "round_fail") == 1 && events.Count(e => e.Key == "round_pass") == 1,
+                    "Round result/revive semantics incorrect.");
+                Require(events.Count(e => e.Key == "ingame_restart") == 1, "Restart counted on result retry/home/navigation.");
+                Require(events.Count(e => e.Key == "reward_shown") == 6, "Video triggers not recorded individually.");
+                foreach (var item in events)
+                {
+                    Require(IvySdk.Tracker.EventTracker.TryGetCompanyParameters(item.Key, item.Value, out var validated), "Invalid event emitted.");
+                    Require(item.Value.Count == 1 && item.Value.Values.All(value => value is string), "Company property schema violated.");
+                }
+                Require(events.Where(e => e.Key != "reward_shown").All(e => ((string)e.Value["level"]).StartsWith("level_")),
+                    "Level ID must be a string with the level_ prefix.");
+                Require(!IvySdk.Tracker.EventTracker.TryGetCompanyParameters("level_start", new Dictionary<string, object> { { "level", 10 } }, out _),
+                    "Obsolete event was accepted.");
+                Require(!IvySdk.Tracker.EventTracker.TryGetCompanyParameters("round_start", new Dictionary<string, object> { { "level", 10 } }, out _),
+                    "Numeric level was accepted.");
             }
-            finally
-            {
-                HueTelemetry.Observed -= observer;
-                foreach (var suffix in new[] { "_install", "_checkpoint", "_attempts_" + id + "_4" }) PlayerPrefs.DeleteKey(storedPrefix + suffix);
-                PlayerPrefs.Save();
-            }
+            finally { HueTelemetry.Observed -= observer; }
         }
     }
 }

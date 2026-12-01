@@ -52,7 +52,6 @@ namespace HueRelay
 
         public void Undo()
         {
-            TrackGameEvent("powerup_click", "powerup", "undo");
             ResetIdleMoveGuide();
             if (!CanRequestHint) return;
             if (hints == 0) { OpenPowerUpRefill(HuePowerUpKind.Hint); return; }
@@ -80,7 +79,6 @@ namespace HueRelay
             }
             for (int i = undoLaunches.Count - 1; i >= 0; i--)
                 if (undoLaunches[i].owner == step.id) undoLaunches.RemoveAt(i);
-            TrackGameEvent("powerup_use", "powerup", "undo", "arrows_returned", index);
             audioBus.Tone(660, .14, .08);
             UIProgress();
             Render();

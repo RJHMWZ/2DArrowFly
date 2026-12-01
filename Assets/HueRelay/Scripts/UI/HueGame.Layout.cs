@@ -51,7 +51,7 @@ namespace HueRelay
 
         private void OnApplicationFocus(bool focused)
         {
-            analyticsFocused = focused; RefreshTelemetryVisibility();
+            RefreshTelemetryVisibility();
             if (focused) HueSafeArea.Refresh();
         }
 

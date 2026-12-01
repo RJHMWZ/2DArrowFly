@@ -95,11 +95,6 @@ public class TTMiniGame : IMiniGame
                 EventTracker.AddUserProperty("package_name", config.packageName);
                 var open_times = GetLocalIntSync("open_times", 0) + 1;
                 SetLocalInt("open_times", open_times);
-                if (open_times == 1)
-                {
-                    EventTracker.TrackEvent("sdk_first_open", new Dictionary<string, object>());
-                }
-                EventTracker.TrackEvent("sdk_app_open", new Dictionary<string, object>());
 
                 AdManager.InitAdManager(config);
 
@@ -133,13 +128,11 @@ public class TTMiniGame : IMiniGame
         while (!loggedIn)
         {
             attempt++;
-            EventTracker.TrackEvent("sdk_login_start", new Dictionary<string, object> { { "login_attempt", attempt } });
             bool finished = false;
             Login(_ => { loggedIn = true; finished = true; }, _ => { finished = true; });
             while (!finished) yield return null;
             if (!loggedIn)
             {
-                EventTracker.TrackEvent("sdk_login_failed", new Dictionary<string, object> { { "login_attempt", attempt } });
                 Debug.LogWarning("[Analytics] TikTok login failed; verify login service configuration and request domains. Retrying.");
                 yield return new WaitForSecondsRealtime(delay);
                 delay = Mathf.Min(delay * 2, 30);
@@ -153,7 +146,6 @@ public class TTMiniGame : IMiniGame
         EventTracker.AddUserProperty("open_id", userInfo.open_id);
         EventTracker.InitGravityWithOpenId(userInfo.open_id, config);
         EventTracker.ReportRegister();
-        EventTracker.TrackEvent("sdk_user_login", new Dictionary<string, object> { { "login_method", method } });
     }
 
     private void RegisterAppLifecycle()

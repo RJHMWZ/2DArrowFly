@@ -5,7 +5,7 @@ public static class GravityEngineAutoConfig
 {
     public const bool isChina = false;
 
-    public const string accessToken = "PwR8tKy9dQV4couuCqszghOk5ELHaDjs";
+    public const string accessToken = "PwR8tKv9dQV4couuCqszghOk5ELHaDjs";
     public const string channel = "TT";
 
     public const bool debugMode = false;

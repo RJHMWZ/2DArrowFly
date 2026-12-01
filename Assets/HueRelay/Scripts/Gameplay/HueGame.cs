@@ -374,7 +374,7 @@ namespace HueRelay
             LoadGlobalBest(collection.campaignId);
             now = GameTime;
             LoadCampaignProgress(collection.campaignId);
-            telemetry = new HueTelemetry(collection.campaignId);
+            telemetry = new HueTelemetry();
             mainMenu = FindObjectOfType<HueMainMenu>(true);
             if (mainMenu) mainMenu.gameObject.SetActive(true);
             BeginFromMenu();
@@ -423,7 +423,7 @@ namespace HueRelay
         {
             if (!mainMenu) mainMenu = FindObjectOfType<HueMainMenu>();
             if (!mainMenu || !mainMenu.ResolveBindings()) return;
-            telemetry?.Leave("home");
+            telemetry?.Leave();
             ResumePause();
             if (tut >= 0) EndTutorial();
             ResetGame();
@@ -518,7 +518,7 @@ namespace HueRelay
         /// </summary>
         public void ResetGame()
         {
-            telemetry?.Leave("restart");
+            telemetry?.Leave();
             CancelRevive();
             ResetMoveCountFeedback();
             ResetIdleMoveGuide();
@@ -736,12 +736,10 @@ namespace HueRelay
                 return;
             hintId = -1;
             BeginUndoStep(bi);
-            telemetry?.FirstAction();
             Taps++;
             int em = Mask;
             foreach (int i in q)
                 em &= ~(1 << i);
-            TrackGameEvent("arrow_tap", "arrow_id", bi, "blocked", IsFree(P, em, bi) ? 0 : 1);
             if (IsFree(P, em, bi))
             {
                 if (!busy)
@@ -758,7 +756,7 @@ namespace HueRelay
         {
             if (enabled && root && P != null && LevelCount > 0 && !generating && tut < 0 && !adBreakActive && !revivePending)
             {
-                telemetry?.Leave("retry");
+                telemetry?.Restart();
                 if (sheetVisible && Over && !Won) RunActionAd("failure_retry", ResetGame);
                 else ResetGame();
             }
@@ -782,7 +780,7 @@ namespace HueRelay
 
         private void ContinueResultNow()
         {
-            telemetry?.Leave(!Won ? "retry" : Endless ? "new_board" : IsLastCampaignLevel ? "endless" : "next_level");
+            telemetry?.Leave();
             if (!Won)
                 ResetGame();
             else if (Endless)
@@ -873,7 +871,6 @@ namespace HueRelay
             endAt = now;
             remaining = Mathf.Max(0, Limit - Taps);
             ResetIdleMoveGuide();
-            UpdateTelemetryValues();
             if (tut < 0) telemetry?.Finish(win);
             if (!win)
             {
@@ -955,7 +952,6 @@ namespace HueRelay
                 if (sheetVisible || !Over) return;
                 sheetVisible = true;
                 modalAt = now;
-                TrackGameEvent("result_shown", "result", Won ? "won" : "failed");
                 Render();
             });
         }
@@ -1106,7 +1102,7 @@ namespace HueRelay
         /// </summary>
         private void OnDestroy()
         {
-            telemetry?.Leave("scene_exit"); telemetry?.EndSession();
+            telemetry?.Leave(); telemetry?.EndSession();
             CancelAdNavigation();
             refillRequest++;
             timed.Clear();

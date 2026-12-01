@@ -117,7 +117,6 @@ namespace HueRelay
             // Editor debug commands may still explicitly replay the tutorial for testing.
             PlayerPrefs.SetInt(tutorialSeenKey + "_started", 1);
             PlayerPrefs.Save();
-            TrackGameEvent("tutorial_start");
             ResetIdleMoveGuide();
             CancelErase();
             var sn = Over ? null : new Snapshot
@@ -173,7 +172,6 @@ namespace HueRelay
         public void EndTutorial()
         {
             if (tut < 0) return;
-            TrackGameEvent("tutorial_complete");
             ResetIdleMoveGuide();
             bool enterEndless = resumeEndlessAfterTutorial;
             resumeEndlessAfterTutorial = false;

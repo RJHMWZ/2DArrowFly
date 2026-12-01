@@ -10,6 +10,7 @@ namespace HueRelay
         private HuePowerUpInventory inventory;
         private HuePowerUpRefillPanel refillPanel;
         private HuePowerUpKind refillKind;
+        public HuePowerUpKind PendingPowerUpAdKind => refillKind;
         private bool refillOpen, refillPending;
         private int refillRequest;
         public bool IsPowerUpRefillOpen => refillOpen;
@@ -51,7 +52,6 @@ namespace HueRelay
             var icon = source.transform.Find("Icon").GetComponent<Image>();
             refillKind = kind; refillPending = false; refillOpen = true;
             ResetIdleMoveGuide();
-            TrackGameEvent("powerup_refill_open", "powerup", kind.ToString());
             pauseStarted = Time.unscaledTime;
             refillPanel.Show(this, kind, icon.sprite, icon.color, Mathf.Max(1, PowerUpSettings.rewardedAmount));
             Render();
@@ -59,7 +59,6 @@ namespace HueRelay
         public void ClosePowerUpRefill()
         {
             if (refillPending) return;
-            if (refillOpen) TrackGameEvent("powerup_refill_close", "powerup", refillKind.ToString());
             DismissPowerUpRefill();
         }
         private void DismissPowerUpRefill(bool repaint = true)
@@ -80,7 +79,6 @@ namespace HueRelay
             int request = ++refillRequest;
             var kind = refillKind;
             int amount = Mathf.Max(1, PowerUpSettings.rewardedAmount);
-            TrackGameEvent("rewarded_request", "powerup", kind.ToString(), "amount", amount);
             refillPanel.SetPending(true);
             Action<bool> completed = watched =>
             {
@@ -90,7 +88,6 @@ namespace HueRelay
                 if (watched)
                 {
                     Inventory.Add(kind, amount);
-                    TrackGameEvent("powerup_reward", "powerup", kind.ToString(), "amount", amount);
                     DismissPowerUpRefill();
                 }
                 else refillPanel.ShowUnavailable();

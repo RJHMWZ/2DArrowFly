@@ -217,7 +217,17 @@ namespace HueRelay
             previousAudioPause = AudioListener.pause; AudioListener.pause = true;
             HueAudio.SetAdPlayback(true);
             Trace(format + (actionPlacement != null ? ":action:" + actionPlacement : resultVideo ? ":result_win" : "") + ":show_requested");
-            try { backend.Show(format, result => Finish(token, result)); }
+            string placement = RewardPlacement(resultVideo, actionPlacement);
+            bool rejected = false;
+            try
+            {
+                backend.Show(format, result =>
+                {
+                    if (result == HueAdOutcome.Failed || result == HueAdOutcome.Unavailable) rejected = true;
+                    Finish(token, result);
+                });
+                if (!rejected && game) game.TrackRewardVideoTriggered(placement);
+            }
             catch (Exception e) { Trace(format + ":show_failed:" + e.Message); Finish(token, HueAdOutcome.Failed); }
         }
 
@@ -241,9 +251,17 @@ namespace HueRelay
             callback?.Invoke(outcome);
         }
 
+        private string RewardPlacement(bool resultVideo, string actionPlacement)
+        {
+            if (actionPlacement != null) return actionPlacement;
+            if (resultVideo) return "result_win";
+            if (game.IsReviveAdPending) return "revive";
+            return game.PendingPowerUpAdKind == HuePowerUpKind.Hint ? "undo"
+                : game.PendingPowerUpAdKind == HuePowerUpKind.Eraser ? "eraser" : "extra_moves";
+        }
+
         private void Trace(string value)
         {
-            if (game) game.TrackAdEvent(value);
             if (policy && policy.logDecisions) Debug.Log("[HueAds] " + value, this);
             try { Diagnostic?.Invoke(value); } catch (Exception e) { Debug.LogWarning("Ad diagnostic listener failed: " + e.Message, this); }
         }

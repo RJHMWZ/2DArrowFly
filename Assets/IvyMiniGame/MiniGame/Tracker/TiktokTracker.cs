@@ -18,7 +18,6 @@ namespace IvySdk.Tracker
             param.eventName = eventKey;
             if (paramMap != null)
             {
-                paramMap["role_id"] = MiniGame.MiniGameProxy.GetRoleId();
                 string jsonStr = JsonMapper.ToJson(paramMap);
                 JsonData jsonData = JsonMapper.ToObject(jsonStr);
                 param.@params = jsonData;

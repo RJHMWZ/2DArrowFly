@@ -1,4 +1,4 @@
-Arrow Tones！ / TikTok 广告策略
+﻿Arrow Tones！ / TikTok 广告策略
 核对日期：2026-11-24
 
 可编辑策略表（按 2026-11-24 最新代码与配置核对）：outputs/ad-strategy-20261124/ArrowTones-广告策略.xlsx
@@ -49,7 +49,7 @@ Arrow Tones！ / TikTok 广告策略
 - Rewarded Ad Unit Id / Interstitial Ad Unit Id：已填写本次表格的对应广告位 ID；平台启用状态需另行确认。
 - 频控参数均在同一份配置里；运行时仍保留官方 15 秒模块保护和 30 秒插屏间隔下限。
 - Log Decisions 可在调试时打开，查看跳过原因、预加载、请求、关闭和失败。
-- Diagnostic 事件是本地扩展点，已由 HueTelemetry 接入现有 TikTok 事件上报链路，详见 Analytics.txt；Editor 仅输出日志。
+- Diagnostic 事件仅用于本地诊断；公司规范的 reward_shown 统一在实际提交视频 Show 调用时上报，点位见 Analytics.txt；Editor 仅输出日志。
 - 不引入 Banner、开屏广告或分数翻倍入口；失败结算也只在满足同一保护期与频控时尝试插屏。
 
 后续开通步骤

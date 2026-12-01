@@ -1,113 +1,56 @@
-﻿Arrow Tones! — Unity / TikTok / 引力引擎埋点交付表
-更新：2026-12-01（Asia/Shanghai）
+﻿Arrow Tones! 公司标准埋点配置
 
-客户端已配置 TikTok 宏 IVY_SDK_TT + GRAVITY_BYTEDANCE_TT_GAME_MODE、引力海外正常上报模式及提供的 Access Token。本文不展示密钥。
-链路：HueGame → HueTelemetry → EventTracker → GravityTracker（初始化前持久队列）→ 引力 SDK。EventTracker 同时独立调用 TT.ReportEvent；IvyTracker.report 没有网络上传实现，不将它算作已接通的统计后台。
+当前版本只发送下表五个自定义业务事件，替代此前的自定义事件清单。
 
-TT 平台 request 合法域名
-| 域名 | 用途 | 配置要求 |
+| 一级打点 | 打点触发时机 | 上报频次 | 参数 | 参数说明 | 数据类型 | 事件类型 | 备注 |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| round_start | 关卡首次进入可游玩状态 | 每次开局/重试一次 | level | 如 level_10 | string | 游戏事件 | 同一局逐帧检查不重复上报 |
+| round_fail | 当前关卡判定失败 | 每次失败一次 | level | 如 level_10 | string | 游戏事件 | 早于失败弹窗；重复结算回调不重复上报 |
+| round_pass | 当前关卡判定通过 | 每次通过一次 | level | 如 level_10 | string | 游戏事件 | 早于通关动画及结算广告 |
+| ingame_restart | 尚未胜负结算时主动重玩 | 每次有效重玩一次 | level | 重玩前的关卡ID，如 level_10 | string | 游戏事件 | 包括暂停菜单Retry；结算后的重试不算游戏中重玩 |
+| reward_shown | 广告已就绪且实际提交Show调用 | 每次触发视频一次 | ad_reward_type | 视频点位，见下表 | string | 广告事件 | 不计预加载、无库存、重复请求及同步展示失败；不是完整观看事件 |
+
+视频点位
+| ad_reward_type | 对应行为 |
+| --- | --- |
+| undo | 激励视频补充撤销次数（历史道具枚举Hint） |
+| eraser | 激励视频补充橡皮 |
+| extra_moves | 激励视频补充加步道具 |
+| revive | 失败后看视频复活 |
+| result_win | 通关结算视频 |
+| game_pause | 暂停入口的视频 |
+| menu_settings | 首页设置入口的视频 |
+| failure_retry | 失败重试入口的视频 |
+| failure_home | 失败回首页入口的视频 |
+
+点位按本项目现有视频入口定义，没有加入项目不存在的shuffle/add_bottle。
+当前TT SDK提供Show()、OnLoad、OnError、OnClose，没有独立的展示成功回调。因此reward_shown表示已发起视频展示请求，不代表广告真实曝光或完整观看；异步展示失败不会撤回已经发起的触发事件。同步异常及同步返回Failed/Unavailable不计入。
+
+位置及触发链路
+| 事件 | 触发入口 | 统一发送位置 |
 | --- | --- | --- |
-| https://global-api.gravity-engine.com | 引力海外初始化、事件采集及自动事件 | 埋点必需 |
-| https://verifytest.ivymobile.com | 当前 Ivy TikTok 登录、刷新令牌、换取 OpenID | 当前登录链路必需；沿用项目原有地址 |
-| https://service-0knqzyio-1259425184.gz.apigw.tencentcs.com | SDK 启动时拉取现有云函数列表 | 当前 SDK 启动请求使用 |
-| https://gameconfig.ivymobile.com | 现有远程配置 | 使用此功能时配置 |
-| https://verify.ivymobile.com | 支付、验证及补单 | 使用付费功能时配置；非游戏埋点前置条件 |
+| round_start | Assets/HueRelay/Scripts/Gameplay/HueGame.Analytics.cs：TickTelemetry | HueTelemetry.BeginRound |
+| round_fail / round_pass | Assets/HueRelay/Scripts/Gameplay/HueGame.cs：Finish | HueTelemetry.Finish |
+| ingame_restart | Assets/HueRelay/Scripts/Gameplay/HueGame.cs：Retry（暂停菜单RetryFromPause进入此处） | HueTelemetry.Restart |
+| reward_shown | Assets/HueRelay/Scripts/Gameplay/HueAds.cs：Show | HueGame.TrackRewardVideoTriggered → HueTelemetry.RewardShown |
 
-填域名根地址，不填接口路径。当前 token.isChina=false，初始化和事件地址均为 global-api。国内 api.gravity-engine.com / backend.gravity-engine.com 不是当前 TikTok 上报链路的必填项。
-官方依据：https://help.gravity-engine.com/docs/client-sdk/unity/quickstart
-App Key 是服务端凭据，当前客户端启动仅需要 Access Token、OpenID、Channel，没有将 App Key 写入客户端。
+发送及参数约定
+- HueTelemetry → EventTracker → GravityTracker → 引力SDK；TT.ReportEvent作为独立统计目的地。
+- 四个关卡事件仅携带level，类型为string；reward_shown仅携带ad_reward_type，类型为string。移除了旧版event_id、session_id、关卡快照及额外自定义参数。
+- 普通关卡使用level_1、level_2等。无尽棋盘使用level_endless_种子，避免把不同无尽棋盘全部误记成最后一个普通关卡；重试同一棋盘沿用相同ID。
+- 复活不触发新的round_start；同一局先失败后复活通过，会先后出现round_fail、round_pass。每个结果阶段去重。
+- 登录前仍持久缓存公司标准事件，初始化失败仍自动退避重试，切后台仍刷新缓存。
+- 旧应用待发事件队列不再读取；SDK启动前清理不符合新规范的旧自定义缓存。保留SDK自身$自动事件及注册/登录标准事件，保留游戏进度、道具及设置存档。引力后台已入库的历史事件没有删除。
+- EventTracker和GravityTracker均校验事件名称和参数类型；未知事件及数值level不会被发送，多余自定义参数会被剔除。
+- Unity Editor/Luna只输出[HueAnalytics]，不向生产引力发送业务测试事件。
 
-事件位置与时机（43 个业务事件）
-位置使用脚本名及函数名，可在 Unity/IDE 中直接检索。项目路径：游戏脚本为 Assets/HueRelay/Scripts；TTMiniGame 为 Assets/IvyMiniGame/MiniGame/TTMiniGame.cs。
+域名与参数
+- https://global-api.gravity-engine.com：引力海外初始化及采集。
+- https://verifytest.ivymobile.com：当前Ivy登录服务，换取真实OpenID。
+- 已修正用户原文Token中第7位字符，两个配置入口一致；只读鉴权已返回code=0。本文不展示凭据。
 
-| 事件名 | 代码位置 / 函数 | 触发时机 | 额外参数 |
-| --- | --- | --- | --- |
-| sdk_first_open | TTMiniGame.Init | TT SDK 初始化成功且本地 open_times=1；清缓存后可能再次触发 | 无 |
-| sdk_app_open | TTMiniGame.Init | 每次 TT SDK 初始化成功 | 无 |
-| sdk_login_start | TTMiniGame.EnsureAnalyticsLogin | 缓存登录不可用后，每次发起新登录 | login_attempt |
-| sdk_login_failed | TTMiniGame.EnsureAnalyticsLogin | 新登录尝试失败，随后退避重试 | login_attempt |
-| sdk_user_login | TTMiniGame.InitializeAnalyticsIdentity | Ivy 登录/刷新服务返回有效 OpenID 及令牌 | login_method=login/refresh |
-| session_start | Gameplay/HueTelemetry.cs：构造函数 | 创建游戏控制器统计会话 | 公共字段 |
-| previous_session_checkpoint | Gameplay/HueTelemetry.cs：构造函数 | 启动时存在上次关卡快照 | previous_level/previous_attempt_id/previous_session_id/previous_status/previous_active_sec |
-| home_shown | UI/HueMainMenu.cs：Show | 主菜单实际显示 | 公共字段 |
-| play_click | UI/HueMainMenu.cs：Play | 开始按钮通过可操作检查 | target_level（从1开始） |
-| settings_open | UI/HueMainMenu.cs：OpenSettingsNow/OpenSettingsFromPause | 设置窗口实际打开 | source=home/pause |
-| settings_close | UI/HueMainMenu.cs：CloseSettings | 已显示的设置窗口关闭，包括导航关闭 | source=home/pause |
-| setting_change | UI/HueMainMenu.cs：ToggleSound/ToggleVibration | 声音或振动设置改变 | setting=sound/vibration；enabled=0/1 |
-| pause_open | Gameplay/HueGame.Pause.cs：OpenPause | 暂停菜单成功打开 | 关卡字段 |
-| pause_close | Gameplay/HueGame.Pause.cs：ResumePause | 离开暂停状态，包括继续、重试或回首页流程 | pause_sec |
-| level_start | Gameplay/HueTelemetry.cs：Tick ← HueGame.Analytics.cs：TickTelemetry | 正式棋盘首次进入可游玩帧；重试创建新尝试 | 关卡字段 |
-| level_first_action | Gameplay/HueTelemetry.cs：FirstAction ← HueGame.TapArrow/TrackGameEvent | 本次尝试首次有效手动箭头操作或成功使用道具；每次尝试一次 | 关卡字段 |
-| arrow_tap | Gameplay/HueGame.cs：TapArrow | 手动点击有效箭头并扣除一步；自动接力不触发 | arrow_id；blocked=0/1 |
-| level_end | Gameplay/HueTelemetry.cs：Finish ← HueGame.Finish | 胜负确定，早于广告和结算动画；复活后可再次记录最终结果 | result=won/failed；revive_count |
-| result_shown | Gameplay/HueGame.cs：ShowSheet | 结算面板实际显示 | result=won/failed |
-| level_abandon | Gameplay/HueTelemetry.cs：Leave | 未出结果就离开当前尝试 | reason=home/restart/retry/scene_exit等 |
-| level_leave | Gameplay/HueTelemetry.cs：Leave | 首页、重试、下一关、切无尽等离开当前棋盘 | reason=home/restart/retry/next_level/new_board/endless/scene_exit |
-| tutorial_start | Gameplay/HueGame.Tutorial.cs：StartTutorial | 教学实际打开；当前正常首页跳过独立教学，主要为兼容/调试入口 | 公共字段 |
-| tutorial_complete | Gameplay/HueGame.Tutorial.cs：EndTutorial | 教学结束或跳过 | 公共字段 |
-| idle_move_nudge | Gameplay/HueGame.IdleGuide.cs：TickIdleMoveGuide | 满足条件的正式游玩空闲约5秒后出现提示；每轮空闲一次 | 关卡字段 |
-| powerup_click | Gameplay/HueGame.PowerUps.cs / HueGame.Undo.cs：ToggleErase/AddMoves/Undo | 点击橡皮、加步或撤销入口；不等于使用成功 | powerup=eraser/extra_moves/undo；from_idle_guide（加步） |
-| powerup_use | Gameplay/HueGame.PowerUps.cs / HueGame.Undo.cs：SelectEraseArrow/AddMoves/Undo | 道具真正成功消耗 | powerup；arrows_returned（撤销） |
-| powerup_refill_open | Gameplay/HueGame.PowerUpRefill.cs：OpenPowerUpRefill | 无库存并成功打开补充窗口 | powerup=Hint/Eraser/ExtraMoves |
-| powerup_refill_close | Gameplay/HueGame.PowerUpRefill.cs：ClosePowerUpRefill | 主动关闭补充窗口 | powerup |
-| rewarded_request | Gameplay/HueGame.PowerUpRefill.cs：WatchPowerUpAd | 在补充窗口请求激励视频 | powerup；amount |
-| powerup_reward | Gameplay/HueGame.PowerUpRefill.cs：广告完成回调 | 完整观看已确认且道具实际入库；忽略重复/过期回调 | powerup；amount |
-| ad_event | Gameplay/HueAds.cs：Trace → HueGame.Analytics.cs：TrackAdEvent | 预加载、加载成功/失败/超时、展示请求、跳过和结束等阶段 | detail；placement |
-| revive_request | Gameplay/HueGame.Advertising.cs：WatchReviveAd | 失败后有效点击看广告复活 | moves_added=3 |
-| revive_unavailable | Gameplay/HueGame.Advertising.cs：广告完成回调 | 复活广告未完整完成、不可用或失败 | 关卡字段 |
-| level_revive | Gameplay/HueTelemetry.cs：Revive | 确认广告完成，实际加3步恢复当前局 | moves_added=3；revive_count；原attempt_id |
-| retention_guide_open | UI/HueRetentionMenu.cs：Open | Profile / 添加桌面引导打开 | entry=Profile/Shortcut |
-| retention_guide_close | UI/HueRetentionMenu.cs：Close | 已打开的留存引导关闭 | entry |
-| retention_activate | Gameplay/HueRetention.cs：Activate | 通过防重检查，执行留存任务 | entry |
-| retention_open_result | Gameplay/HueRetention.cs：Activate回调 | 平台任务回调或设备不支持 | entry；result=Completed/Cancelled/Failed/Unavailable等 |
-| retention_reward | Gameplay/HueRetention.cs：CheckReward回调 | 平台确认奖励资格且本地首次实际发放 | entry；amount（Profile=1/Shortcut=2）；powerup=extra_moves |
-| retention_timeout | Gameplay/HueRetention.cs：Update | 留存任务/奖励查询20秒未响应；忽略迟到回调 | entry |
-| session_background | Gameplay/HueTelemetry.cs：Visibility | 失焦、暂停或TT onHide造成由前台转后台，多来源去重 | ad_in_progress=0/1 |
-| session_resume | Gameplay/HueTelemetry.cs：Visibility | 后台实际返回前台，多来源去重 | ad_in_progress=0/1 |
-| session_end | Gameplay/HueTelemetry.cs：EndSession | 收到退出或游戏对象销毁通知；强杀不保证收到 | 公共/关卡字段 |
-
-公共参数
-| 字段 | 类型 | 说明 |
-| --- | --- | --- |
-| event_id | 文本 | 每条业务事件唯一ID；补交保留原ID；不声称服务端自动去重 |
-| timestamp_utc | 文本 | 发生时刻的ISO UTC时间；补交时保留，并传入引力SDK |
-| session_id | 文本 | 当前游戏控制器会话ID |
-| install_id | 文本 | 本地安装标识；清除本地数据后改变；不是跨设备真实用户ID |
-| campaign_id | 文本 | 关卡集合版本 |
-| app_version | 文本 | 程序/SDK配置版本 |
-| schema_version | 整数 | 当前游戏埋点版本1 |
-| channel / package_name | 文本 | 当前渠道和已有配置包名 |
-| open_id | 文本 | 登录成功后附带；登录前缓存事件可能不带此属性，补交仍使用真实OpenID作为引力用户ID |
-| level / attempt_no | 整数 | 从1开始的关卡编号；本地该关尝试次数，含重试 |
-| mode | 文本 | campaign / endless |
-| attempt_id | 文本 | 单局尝试ID；重试生成新ID；复活保留原ID |
-| status | 文本 | playing / failed / won等 |
-| score / taps / moves_left / arrows_left / revive_count | 整数 | 当前局状态；UI事件前更新 |
-| active_sec | 数值 | 有效前台游玩秒数，排除广告、暂停、弹窗和后台 |
-| debug_build | 整数 | 开发构建为1；正式构建不附带 |
-
-公共游戏字段来自HueTelemetry。sdk_*事件只有事件ID、发生时刻、SDK公共属性和各自额外字段，不伪造关卡/游戏会话数据。
-powerup历史枚举有两种口径：点击/消耗为undo/eraser/extra_moves；补充/广告为Hint/Eraser/ExtraMoves。Hint当前对应撤销，做道具漏斗时需映射。
-
-引力SDK自动/标准事件
-| 事件 | 时机 | 位置 |
-| --- | --- | --- |
-| $MPLaunch / $MPShow / $MPHide | SDK启动、平台前后台回调 | GravityTracker.InitializeAndDrain → EnableAutoTrack(MINI_GAME_ALL) |
-| $MPRegister | 初始化成功后，该OpenID在本机首次登记 | GravityTracker.ReportRegister；本地标记不代表后台新用户判断 |
-| $MPLogin | 每次运行初始化成功后一次 | GravityTracker.ReportRegister；与sdk_user_login是不同事件 |
-
-可靠性与统计口径
-1. 引力初始化前的业务事件保存到512条本地持久队列；成功后按顺序移交SDK并刷新。满队列删除最旧事件并警告；本地存储不可用时只保留内存，不保证无限离线保存。
-2. 真实OpenID可用后启动引力。失败按2/4/8/16/30秒退避重试；TT缓存登录失败转新登录，新登录失败也自动退避重试。引力成功后每5秒刷新，切后台和退出也刷新。
-3. SDK接管缓存不等于后台入库。强杀、清缓存、本地存储配额和网络故障仍可能影响完整性；event_id用于排查重发。
-4. level_end是结果确定，result_shown是广告后展示结算。复活后同一attempt_id可以先failed再won，应按结果阶段分析，不把failed直接当永久流失。
-5. session_background不等于流失。建议按真实用户最后活跃关卡和24小时/3天/7天未返回观察窗计算。
-6. Unity Editor/Luna只输出[HueAnalytics]，不把游戏业务测试事件发到生产引力。
-7. 保留现有Ivy服务及appId=21008（Ivy配置值），没有拿引力App ID或截图平台App ID直接替换。Ivy服务对当前应用的凭据绑定、Token权限和真实TT登录，需要真机返回确认；这些服务端条件不能靠加域名修复。
-8. 没有修改引力报表、媒体映射或TT后台设置，也未确认真实后台入库。新版引力免后端获取TikTok OpenID方案需要升级SDK并配置TikTok Secret Key，本次保留已有服务。
-
-验收
-Unity离线回归已通过：会话/尝试ID、首次操作/结果/前后台去重、复活后最终胜利、快照恢复、初始化前队列持久化、参数快照与数值恢复、统计接口隔离和配置一致性。
-报告：Logs/MiniGameValidation/analytics.txt；原始日志：Logs/MiniGameValidation/analytics-unity.log。
-离线PASS不代表真机入库。配置域名并重新上传体验版后，按：启动→开始→点箭头→暂停/继续→使用道具/广告→胜负结算→复活/重试/下一关→切后台返回；在引力事件查询中按OpenID和event_id核对。
-如果持续出现[Analytics] TikTok login failed，需检查verifytest域名和Ivy登录服务应用绑定；如果出现[Gravity] Initialization failed，需核对引力Token、海外地址和应用权限。
+测试及发布
+编译和本地Unity回归验证客户端逻辑，不等同于TT真机或引力后台入库。
+重新从Unity导出并上传新测试包后，验证：开始→失败→重试→通过；游戏中暂停重玩；分别从各点位触发视频。按上表检查事件名及字符串参数。
+离线标准事件回归报告：Logs/MiniGameValidation/analytics.txt。
+广告与游戏集成日志：Logs/MiniGameValidation/company-gameplay-unity.log。

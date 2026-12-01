@@ -154,6 +154,12 @@ namespace HueRelay.Editor
             var focusField = typeof(HueAds).GetField("focused", Private);
             bool oldFocus = (bool)focusField.GetValue(ads);
             var config = Config(); double time = 0;
+            var videoPlacements = new System.Collections.Generic.List<string>();
+            Action<string, System.Collections.Generic.Dictionary<string, object>> observer = (name, parameters) =>
+            {
+                if (name == "reward_shown") videoPlacements.Add((string)parameters["ad_reward_type"]);
+            };
+            HueTelemetry.Observed += observer;
             try
             {
                 game.EndTutorial(); PlayerPrefs.SetInt(seenKey, 1);
@@ -162,10 +168,12 @@ namespace HueRelay.Editor
                 Inventory(game); Board(game);
                 var backend = new Backend(); ads.Initialize(game, config, backend, () => time); ads.Tick(); time = 120;
                 Require(backend.preloads == 1 && backend.shows == 0, "Only one rewarded video must be preloaded without showing.");
+                Require(videoPlacements.Count == 0, "Preload emitted reward_shown.");
                 game.Hint(); Require(game.IsPowerUpRefillOpen, "Empty Hint did not open opt-in UI.");
                 game.WatchPowerUpAd(); game.WatchPowerUpAd();
                 Require(backend.shows == 1 && backend.format == HueAdFormat.Rewarded && game.HintsRemaining == 0 && ads.IsBusy,
                     "Rewarded ad was not opt-in/single-flight or rewarded early.");
+                Require(videoPlacements.Count == 1 && videoPlacements[0] == "undo", "Tool-video trigger was duplicated or had the wrong placement.");
                 Require(AudioListener.pause, "Game sound was not paused for the ad.");
                 var complete = backend.complete; complete(HueAdOutcome.Completed); complete(HueAdOutcome.Completed);
                 Require(game.HintsRemaining == 1 && !game.IsPowerUpRefillOpen && !ads.IsBusy && AudioListener.pause == oldAudio,
@@ -176,11 +184,13 @@ namespace HueRelay.Editor
                 Require(game.HintsRemaining == 0 && !game.IsPowerUpAdPending && game.IsPowerUpRefillOpen,
                     "Cancellation/stale callback rewarded the player or locked opt-in UI.");
                 game.ClosePowerUpRefill();
+                int beforeNoFill = videoPlacements.Count;
                 Inventory(game); Board(game); time += 11; ads.Tick(); backend.ready[0] = false; backend.autoLoad = false;
                 game.Hint(); game.WatchPowerUpAd();
                 Require(game.IsPowerUpAdPending && ads.IsBusy, "An unloaded opt-in must wait visibly for loading.");
                 time += config.LoadTimeout + 1; ads.Tick();
                 Require(game.HintsRemaining == 0 && !game.IsPowerUpAdPending && !ads.IsBusy, "No-fill rewarded or locked the game.");
+                Require(videoPlacements.Count == beforeNoFill, "An unloaded video emitted reward_shown.");
                 game.ClosePowerUpRefill();
 
                 time = 0; backend = new Backend(); ads.Initialize(game, config, backend, () => time); ads.Tick(); time = 120;
@@ -260,9 +270,11 @@ namespace HueRelay.Editor
                 Require(!game.IsAdBreakActive && !ads.IsBusy && game.ModalVisible && game.LevelIndex == 3 && ads.Pacing.InterstitialsThisSession == 0
                     && AudioListener.pause == oldAudio, "Timeout/late close locked, counted or revealed twice.");
 
+                int beforeShowException = videoPlacements.Count;
                 time = 0; backend = new Backend { throwOnShow = true }; ads.Initialize(game, config, backend, () => time); ads.Tick(); time = 120;
                 ads.RecordWin(); ads.RecordWin(); ads.RecordWin(); ads.RecordWin(); Result(game, true); game.ContinueResult();
                 Require(!game.IsAdBreakActive && !ads.IsBusy && game.LevelIndex == 4, "Show exception blocked result navigation.");
+                Require(videoPlacements.Count == beforeShowException, "A synchronous show exception emitted reward_shown.");
                 Require(new HuePowerUpInventory(game.PowerUpSettings, InventoryKey).Count(HuePowerUpKind.Hint) == 0,
                     "Non-rewarded ad outcome changed inventory.");
                 time = 0; backend = new Backend(); ads.Initialize(game, config, backend, () => time); ads.Tick(); time = 120;
@@ -293,11 +305,14 @@ namespace HueRelay.Editor
                 AudioRecoveryChecks(game, ads, config);
                 RetryCancelledChecks(game, ads, config);
                 ActionVideoChecks(game, ads, config);
+                foreach (string placement in new[] { "undo", "eraser", "extra_moves", "revive", "result_win", "game_pause", "menu_settings" })
+                    Require(videoPlacements.Contains(placement), "Missing standard video placement: " + placement);
                 Directory.CreateDirectory("Logs/Ads");
                 File.WriteAllText("Logs/Ads/runtime-checks.txt", "PASS: " + checks + " checks: preload without showing; explicit opt-in; no early grant; exactly-once +1 persisted reward; cancellation/stale callbacks; no-fill; rewarded-only preload/show; every-win pre-result video from level 3 without rewards or time cooldown; no automatic failure-panel ad; per-click Settings/Pause/failure Retry/Home videos with no rewards or cooldown and exactly-once continuation; opt-in revive +3, duplicate/cancel/no-fill/timeout/stale callback protection; half-second post-jet victory delay; skip unloaded; timeout/late-close recovery; show exceptions; audio recovery across all outcomes and both OnShow/OnClose orders; foreground gating; disabled sound/vibration preferences preserved. Player inventory and tutorial flag restored.\n");
             }
             finally
             {
+                HueTelemetry.Observed -= observer;
                 ads.enabled = false;
                 typeof(HueGame).GetMethod("CancelAdNavigation", Private).Invoke(game, null);
                 game.ClosePowerUpRefill(); inventoryField.SetValue(game, oldInventory);

@@ -29,7 +29,7 @@ namespace IvySdk.Attribute
         public bool IsReady => ready;
         public int PendingCount => pending.Count;
 
-        public GravityTracker(string queueKey = "ivy_gravity_pending_v1")
+        public GravityTracker(string queueKey = "ivy_gravity_company_pending_v1")
         {
             storageKey = queueKey;
             try
@@ -37,7 +37,12 @@ namespace IvySdk.Attribute
                 var saved = JsonConvert.DeserializeObject<List<PendingEvent>>(PlayerPrefs.GetString(storageKey, "[]"));
                 if (saved != null)
                     foreach (var item in saved)
-                        if (item != null && !string.IsNullOrEmpty(item.name) && pending.Count < 512) pending.Enqueue(item);
+                        if (item != null && pending.Count < 512
+                            && global::IvySdk.Tracker.EventTracker.TryGetCompanyParameters(item.name, item.properties, out var parameters))
+                        {
+                            item.properties = parameters;
+                            pending.Enqueue(item);
+                        }
             }
             catch { Debug.LogWarning("[Gravity] Pending event cache could not be read."); }
         }
@@ -69,6 +74,7 @@ namespace IvySdk.Attribute
                 {
                     if (!started)
                     {
+                        RemoveObsoleteCachedEvents();
                         var token = new GravityEngineAPI.Token(config.gravityAccessToken, openId, config.channel);
                         token.foregroundSessionThreshold = 10;
                         token.mode = GravityEngineAPI.SDKRunMode.NORMAL;
@@ -88,18 +94,24 @@ namespace IvySdk.Attribute
                             ready = true;
                             finished = true;
                             Debug.Log("[Gravity] Initialization succeeded; draining pending events.");
-                        }, () =>
+                        }, error =>
                         {
                             if (attempt != generation) return;
                             finished = true;
-                            Debug.LogWarning("[Gravity] Initialization failed; events retained for retry.");
+                            Debug.LogWarning("[Gravity] Initialization failed: " + SafeDiagnostic(error)
+                                + "; events retained for retry.");
                         }));
                 }
-                catch { finished = true; Debug.LogWarning("[Gravity] Initialization deferred; events retained."); }
+                catch (Exception error)
+                {
+                    finished = true;
+                    Debug.LogWarning("[Gravity] Initialization deferred: " + SafeDiagnostic(error.Message) + "; events retained.");
+                }
                 float deadline = Time.realtimeSinceStartup + 35;
                 while (!finished && Time.realtimeSinceStartup < deadline) yield return null;
                 if (!ready)
                 {
+                    if (!finished) Debug.LogWarning("[Gravity] Initialization timed out after 35s; events retained for retry.");
                     generation++; // Ignore late responses from a timed-out request.
                     yield return new WaitForSecondsRealtime(delay);
                     delay = Mathf.Min(delay * 2, 30);
@@ -115,10 +127,23 @@ namespace IvySdk.Attribute
 
         private sealed class InitializeCallback : IInitializeCallback
         {
-            private readonly Action success, failure;
-            public InitializeCallback(Action success, Action failure) { this.success = success; this.failure = failure; }
+            private readonly Action success;
+            private readonly Action<string> failure;
+            public InitializeCallback(Action success, Action<string> failure) { this.success = success; this.failure = failure; }
             public void onSuccess(Dictionary<string, object> responseJson) { success(); }
-            public void onFailed(string errorMsg) { failure(); }
+            public void onFailed(string errorMsg) { failure(errorMsg); }
+        }
+
+        private string SafeDiagnostic(string message)
+        {
+            string safe = message ?? "No error detail returned";
+            if (config != null && !string.IsNullOrEmpty(config.gravityAccessToken))
+                safe = safe.Replace(config.gravityAccessToken, "[TOKEN REDACTED]");
+            if (!string.IsNullOrEmpty(openId)) safe = safe.Replace(openId, "[USER REDACTED]");
+            safe = System.Text.RegularExpressions.Regex.Replace(safe,
+                @"(?i)(access_token|app_key|client_id|open_id|openid)=([^&\s]+)", "$1=[REDACTED]");
+            safe = safe.Replace('\r', ' ').Replace('\n', ' ');
+            return safe.Length > 400 ? safe.Substring(0, 400) : safe;
         }
 
         public void Login(string id) { if (ready) GravityEngineAPI.Login(id); }
@@ -149,21 +174,41 @@ namespace IvySdk.Attribute
 
         public void Report(string eventKey, Dictionary<string, object> paramMap)
         {
-            var properties = paramMap == null ? new Dictionary<string, object>() : new Dictionary<string, object>(paramMap);
-            if (!properties.ContainsKey("event_id")) properties["event_id"] = Guid.NewGuid().ToString("N");
-            if (!properties.ContainsKey("timestamp_utc")) properties["timestamp_utc"] = DateTime.UtcNow.ToString("o");
+            if (!global::IvySdk.Tracker.EventTracker.TryGetCompanyParameters(eventKey, paramMap, out var properties)) return;
             if (pending.Count >= 512)
             {
                 pending.Dequeue();
                 Debug.LogWarning("[Gravity] Pending queue full; oldest event removed.");
             }
-            DateTime occurred = DateTime.UtcNow;
-            if (properties.TryGetValue("timestamp_utc", out var timestamp)
-                && DateTime.TryParse(Convert.ToString(timestamp), null, System.Globalization.DateTimeStyles.RoundtripKind, out var parsed))
-                occurred = parsed.ToUniversalTime();
-            pending.Enqueue(new PendingEvent { name = eventKey, properties = properties, utc = occurred });
+            pending.Enqueue(new PendingEvent { name = eventKey, properties = properties, utc = DateTime.UtcNow });
             Save();
             if (ready) Drain();
+        }
+
+        private static void RemoveObsoleteCachedEvents()
+        {
+            // Discard only obsolete custom analytics, retaining SDK $ events and all gameplay saves.
+            PlayerPrefs.DeleteKey("ivy_gravity_pending_v1");
+            int first = GravitySDK.PC.Storage.GravitySDKFileJson.EventIndexID();
+            int last = GravitySDK.PC.Storage.GravitySDKFileJson.EventAutoIncrementingID();
+            for (int index = first; index < last; index++)
+            {
+                string key = "gravityEvent" + index;
+                if (!PlayerPrefs.HasKey(key)) continue;
+                try
+                {
+                    var data = GravitySDK.PC.Utils.GravitySDKJSON.Deserialize(PlayerPrefs.GetString(key));
+                    if (data != null && data.TryGetValue("event", out var rawName) && rawName is string name
+                        && !name.StartsWith("$", StringComparison.Ordinal))
+                    {
+                        data.TryGetValue("properties", out var properties);
+                        if (!global::IvySdk.Tracker.EventTracker.TryGetCompanyParameters(name,
+                            properties as Dictionary<string, object>, out var parameters)) PlayerPrefs.DeleteKey(key);
+                    }
+                }
+                catch { /* SDK handles malformed cache entries; don't touch unrelated data. */ }
+            }
+            PlayerPrefs.Save();
         }
 
         private void Save()
