@@ -19,7 +19,6 @@ namespace HueRelay
             pauseStarted = Time.unscaledTime;
             IsPaused = true;
             pauseMenu.Show(this);
-            RunActionAd("game_pause", () => { });
         }
 
         public void ResumePause()

@@ -227,7 +227,7 @@ namespace HueRelay.Editor
                 telemetry.Restart(); // A resolved result is not an in-game restart.
                 telemetry.BeginRound("level_10"); telemetry.Restart(); telemetry.Restart();
                 telemetry.BeginRound("level_11"); telemetry.Leave(); // Next level/home is not restart.
-                foreach (var placement in new[] { "undo", "eraser", "extra_moves", "revive", "result_win", "game_pause" })
+                foreach (var placement in new[] { "undo", "eraser", "extra_moves", "revive", "result_win", "pause_retry" })
                     telemetry.RewardShown(placement);
                 telemetry.Flush(); telemetry.EndSession();
                 Require(events.Count(e => e.Key == "round_start") == 3, "Round starts duplicated or lost.");

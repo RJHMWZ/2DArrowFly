@@ -1,4 +1,4 @@
-﻿Arrow Tones! 公司标准埋点配置
+Arrow Tones! 公司标准埋点配置
 
 当前版本只发送下表五个自定义业务事件，替代此前的自定义事件清单。
 
@@ -18,8 +18,7 @@
 | extra_moves | 激励视频补充加步道具 |
 | revive | 失败后看视频复活 |
 | result_win | 通关结算视频 |
-| game_pause | 暂停入口的视频 |
-| menu_settings | 首页设置入口的视频 |
+| pause_retry | 暂停面板重试入口的视频 |
 | failure_retry | 失败重试入口的视频 |
 | failure_home | 失败回首页入口的视频 |
 
@@ -31,7 +30,7 @@
 | --- | --- | --- |
 | round_start | Assets/HueRelay/Scripts/Gameplay/HueGame.Analytics.cs：TickTelemetry | HueTelemetry.BeginRound |
 | round_fail / round_pass | Assets/HueRelay/Scripts/Gameplay/HueGame.cs：Finish | HueTelemetry.Finish |
-| ingame_restart | Assets/HueRelay/Scripts/Gameplay/HueGame.cs：Retry（暂停菜单RetryFromPause进入此处） | HueTelemetry.Restart |
+| ingame_restart | Assets/HueRelay/Scripts/Gameplay/HueGame.cs：RestartRound（暂停菜单RetryFromPause在广告结束或跳过后调用） | HueTelemetry.Restart |
 | reward_shown | Assets/HueRelay/Scripts/Gameplay/HueAds.cs：Show | HueGame.TrackRewardVideoTriggered → HueTelemetry.RewardShown |
 
 发送及参数约定
