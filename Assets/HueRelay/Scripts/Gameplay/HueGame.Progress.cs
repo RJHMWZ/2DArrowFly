@@ -20,6 +20,7 @@ namespace HueRelay
             // Automated play-mode checks must not advance the user's local save.
             if (Application.isBatchMode) { key += "__validation"; tutorialSeenKey = "cc_seen_validation"; }
 #endif
+            roundSaveKey = key + "_round";
             campaignProgress = new HueCampaignProgress(key, LevelCount,
                 UIManager.Instance ? UIManager.Instance.startingLevel - 1 : 0);
         }

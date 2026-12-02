@@ -17,7 +17,17 @@ namespace HueRelay
 
         public void TrackRewardVideoTriggered(string placement) { telemetry?.RewardShown(placement); }
         private void RefreshTelemetryVisibility() { telemetry?.Flush(); ResetIdleMoveGuide(); }
-        public void TelemetryHostVisibility(bool visible) { analyticsHostVisible = visible; RefreshTelemetryVisibility(); }
-        private void OnApplicationQuit() { telemetry?.EndSession(); }
+        public void TelemetryHostVisibility(bool visible)
+        {
+            analyticsHostVisible = visible;
+            if (!visible) SaveRound();
+            RefreshTelemetryVisibility();
+        }
+
+        private void OnApplicationQuit()
+        {
+            SaveRound();
+            telemetry?.EndSession();
+        }
     }
 }

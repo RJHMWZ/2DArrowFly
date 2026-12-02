@@ -404,6 +404,7 @@ namespace HueRelay
                 PlayerPrefs.Save();
             }
             resumeEndlessAfterTutorial = false;
+            if (TryResumeRound()) return;
             StartLevel(ResumeLevelIndex);
             if (CampaignCompleted)
                 StartEndless();
@@ -426,6 +427,7 @@ namespace HueRelay
             telemetry?.Leave();
             ResumePause();
             if (tut >= 0) EndTutorial();
+            SaveRound();
             ResetGame();
             mainMenu.Show();
         }
@@ -544,6 +546,7 @@ namespace HueRelay
             ResetUndo();
             sceneView.HideTransient();
             busy = Over = Won = sheetVisible = false;
+            chainN = 0;
             cachedModal = -1;
             nextChain = -1;
             finishAt = -1;
@@ -756,10 +759,17 @@ namespace HueRelay
         {
             if (enabled && root && P != null && LevelCount > 0 && !generating && tut < 0 && !adBreakActive && !revivePending)
             {
-                telemetry?.Restart();
-                if (sheetVisible && Over && !Won) RunActionAd("failure_retry", ResetGame);
-                else ResetGame();
+                if (sheetVisible && Over && !Won) RunActionAd("failure_retry", RestartRound);
+                else RestartRound();
             }
+        }
+
+        private void RestartRound()
+        {
+            if (tut >= 0) EndTutorial();
+            telemetry?.Restart();
+            if (IsResumeRound) ClearRoundSave();
+            ResetGame();
         }
 
         /// <summary>场景中帮助按钮的持久化事件入口。</summary>
@@ -774,16 +784,14 @@ namespace HueRelay
         {
             if (generating || !sheetVisible || adBreakActive || revivePending)
                 return;
-            if (Over && !Won) RunActionAd("failure_retry", ContinueResultNow);
+            if (Over && !Won) RunActionAd("failure_retry", RestartRound);
             else ContinueResultNow();
         }
 
         private void ContinueResultNow()
         {
             telemetry?.Leave();
-            if (!Won)
-                ResetGame();
-            else if (Endless)
+            if (Endless)
                 StartRandom();
             else if (IsLastCampaignLevel)
                 StartEndless();
@@ -879,8 +887,13 @@ namespace HueRelay
             }
 
             // Commit before celebrations or navigation, including an immediate app exit.
-            if (!Endless && tut < 0) campaignProgress?.Complete(LevelIndex);
-            if (tut < 0) Ads?.RecordWin();
+            if (tut < 0)
+            {
+                bool clearRound = IsResumeRound;
+                if (!Endless) campaignProgress?.Complete(LevelIndex);
+                if (clearRound) ClearRoundSave();
+                Ads?.RecordWin();
+            }
 
             punchAt = now;
             chipOverride = "Left " + remaining;

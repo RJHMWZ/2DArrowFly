@@ -7,6 +7,33 @@ namespace HueRelay
     [RequireComponent(typeof(CanvasRenderer))]
     public sealed class HueAdIcon : MaskableGraphic
     {
+        internal static HueAdIcon AttachTo(Button button)
+        {
+            var existing = button.GetComponentInChildren<HueAdIcon>(true);
+            if (existing) return existing;
+            var node = new GameObject("AdIcon", typeof(RectTransform), typeof(CanvasRenderer), typeof(HueAdIcon));
+            node.layer = button.gameObject.layer;
+            node.transform.SetParent(button.transform, false);
+            var icon = node.GetComponent<HueAdIcon>();
+            icon.raycastTarget = false;
+            return icon;
+        }
+
+        internal void PlaceBefore(Text label, bool visible = true)
+        {
+            const float width = 24, gap = 8;
+            var textRect = label.rectTransform;
+            textRect.anchoredPosition = new Vector2(visible ? (width + gap) * .5f : 0,
+                textRect.anchoredPosition.y);
+            if (gameObject.activeSelf != visible) gameObject.SetActive(visible);
+            if (!visible) return;
+            color = label.color;
+            var rect = rectTransform;
+            rect.anchorMin = rect.anchorMax = rect.pivot = new Vector2(.5f, .5f);
+            rect.sizeDelta = new Vector2(width, 20);
+            rect.anchoredPosition = new Vector2(-(label.preferredWidth + gap) * .5f, 0);
+        }
+
         protected override void OnPopulateMesh(VertexHelper mesh)
         {
             mesh.Clear();

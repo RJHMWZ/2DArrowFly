@@ -101,6 +101,7 @@ namespace HueRelay
         public Button resultRevive;
         public Text resultReviveText;
         public HueAdIcon resultReviveIcon;
+        private HueAdIcon resultRetryAdIcon;
         public Image resultEmblem;
         public Image victoryFlash;
 
@@ -314,7 +315,15 @@ namespace HueRelay
                 if (resultSecondaryText) resultSecondaryText.color = new Color(.38f, .41f, .51f);
             }
             MatchResultButtonStyle();
-            if (Application.isPlaying) EnsureResultReviveButton();
+            if (Application.isPlaying)
+            {
+                EnsureResultReviveButton();
+                if (resultPrimary && !resultRetryAdIcon)
+                {
+                    resultRetryAdIcon = HueAdIcon.AttachTo(resultPrimary);
+                    resultRetryAdIcon.gameObject.SetActive(false);
+                }
+            }
         }
 
         public void EnsureResultReviveButton()
@@ -333,17 +342,7 @@ namespace HueRelay
             if (resultRevive && !resultReviveText)
                 resultReviveText = resultRevive.GetComponentInChildren<Text>(true);
             if (resultRevive && !resultReviveIcon)
-            {
-                resultReviveIcon = resultRevive.GetComponentInChildren<HueAdIcon>(true);
-                if (!resultReviveIcon)
-                {
-                    var icon = new GameObject("AdIcon", typeof(RectTransform), typeof(CanvasRenderer), typeof(HueAdIcon));
-                    icon.layer = resultRevive.gameObject.layer;
-                    icon.transform.SetParent(resultRevive.transform, false);
-                    resultReviveIcon = icon.GetComponent<HueAdIcon>();
-                    resultReviveIcon.raycastTarget = false;
-                }
-            }
+                resultReviveIcon = HueAdIcon.AttachTo(resultRevive);
         }
 
         public void MatchResultButtonStyle()
@@ -810,7 +809,7 @@ namespace HueRelay
             }
             FitLabel(resultTitle, detailWidth, 22);
             FitLabel(resultScore, detailWidth, 68);
-            FitLabel(resultPrimaryText, detailWidth - 32, 17);
+            FitLabel(resultPrimaryText, detailWidth - (win ? 32 : 64), 17);
             FitLabel(resultSecondaryText, detailWidth - 32, 17);
             if (resultEmblem)
             {
@@ -824,6 +823,7 @@ namespace HueRelay
             SetResultBox(resultButtons, 24, height - (showRevive ? 204 : 132), detailWidth, showRevive ? 182 : 110);
             if (showRevive) SetResultBox((RectTransform)resultRevive.transform, 0, 0, detailWidth, 60);
             SetResultBox(resultPrimary.GetComponent<RectTransform>(), 0, showRevive ? 72 : 0, detailWidth, 50);
+            if (resultRetryAdIcon) resultRetryAdIcon.PlaceBefore(resultPrimaryText, !win);
             SetResultBox(resultSecondary.GetComponent<RectTransform>(), 0, showRevive ? 132 : 60, detailWidth, 50);
             SetActive(resultSecondary.gameObject, true);
         }

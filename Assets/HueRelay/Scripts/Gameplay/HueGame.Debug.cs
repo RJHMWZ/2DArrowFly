@@ -40,6 +40,7 @@ namespace HueRelay
             if (mainMenu) mainMenu.HideForGameplay();
             if (tut >= 0) EndTutorial();
             ResetGame();
+            ClearRoundSave();
             campaignProgress.DebugSetProgress(0);
             var config = PowerUpSettings;
             Inventory.DebugSetCounts(config.initialHints, config.initialErasers, config.initialExtraMoves);
@@ -93,6 +94,7 @@ namespace HueRelay
         public void DebugSetCampaignProgress(bool completed)
         {
             DebugRequireReady();
+            ClearRoundSave();
             campaignProgress.DebugSetProgress(completed ? LevelCount : 0);
             DebugJumpToLevel(completed ? LevelCount : 1);
         }

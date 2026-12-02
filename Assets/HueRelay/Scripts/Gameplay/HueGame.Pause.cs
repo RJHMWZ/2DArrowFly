@@ -34,9 +34,7 @@ namespace HueRelay
         public void RetryFromPause()
         {
             if (!IsPaused || adBreakActive || (mainMenu && mainMenu.IsPauseSettingsOpen)) return;
-            ResumePause();
-            if (tut >= 0) EndTutorial();
-            Retry();
+            RunActionAd("pause_retry", RestartRound);
         }
 
         public void OpenSettingsFromPause()

@@ -5,8 +5,8 @@ namespace HueRelay
 {
     public sealed partial class HueGame
     {
-        private struct UndoStep { public int id, points; }
-        private struct UndoLaunch { public int arrow, owner; }
+        [System.Serializable] private struct UndoStep { public int id, points; }
+        [System.Serializable] private struct UndoLaunch { public int arrow, owner; }
         private struct ReturningArrow { public int arrow; public float start, distance; }
         private const int UndoCapacity = 64;
         private const float ReturnDuration = .5f;

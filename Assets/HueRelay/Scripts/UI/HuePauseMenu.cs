@@ -10,6 +10,7 @@ namespace HueRelay
         public Text levelLabel;
         public Button continueButton, retryButton, settingsButton, homeButton;
         private HueGame game;
+        private HueAdIcon retryAdIcon;
         private readonly HuePanelEntrance entrance = new HuePanelEntrance();
 
         public bool ResolveBindings()
@@ -38,6 +39,15 @@ namespace HueRelay
             card.SetSizeWithCurrentAnchors(RectTransform.Axis.Vertical, 322);
             Place(continueButton, 82); Place(retryButton, 138);
             Place(settingsButton, 194); Place(homeButton, 250);
+            if (Application.isPlaying && !retryAdIcon)
+            {
+                var label = retryButton.GetComponentInChildren<Text>(true);
+                if (label)
+                {
+                    retryAdIcon = HueAdIcon.AttachTo(retryButton);
+                    retryAdIcon.PlaceBefore(label);
+                }
+            }
             return true;
         }
 

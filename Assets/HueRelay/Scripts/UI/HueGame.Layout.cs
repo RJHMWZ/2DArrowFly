@@ -59,7 +59,7 @@ namespace HueRelay
         {
             analyticsPaused = paused; RefreshTelemetryVisibility();
             if (!paused) HueSafeArea.Refresh();
-            else PlayerPrefs.Save();
+            else if (!SaveRound()) PlayerPrefs.Save();
         }
 
         private void LayoutViewport(float width, float height, Rect safeArea)

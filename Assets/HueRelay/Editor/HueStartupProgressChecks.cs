@@ -21,6 +21,7 @@ namespace HueRelay.Editor
         public static void Prepare()
         {
             PlayerPrefs.DeleteKey(ProgressKey);
+            PlayerPrefs.DeleteKey(ProgressKey + "_round");
             PlayerPrefs.DeleteKey("cc_seen_validation");
             PlayerPrefs.DeleteKey("cc_seen_validation_started");
             PlayerPrefs.Save();
@@ -48,6 +49,8 @@ namespace HueRelay.Editor
                 Require(menu.IsVisible && menu.levelLabel.text=="Level 5","Win Home shows the completed level instead of the next level.");
                 menu.levelButton.onClick.Invoke();
                 Require(!menu.IsVisible && game.LevelIndex==4 && !game.IsTutorial,"Home Play failed to enter saved level five.");
+                typeof(HueGame).GetProperty("Taps").SetValue(game, game.Limit);
+                typeof(HueGame).GetProperty("Score").SetValue(game, 30);
                 Finish(game,false); Sheet(game); game.ReturnHome();
                 Require(menu.levelLabel.text=="Level 5" && PlayerPrefs.GetInt(ProgressKey)==4,"Failure changed saved progress.");
                 phase=2;
@@ -63,6 +66,11 @@ namespace HueRelay.Editor
                 +", seen="+game.HasCompletedTutorial+", stored="+PlayerPrefs.GetInt(ProgressKey));
             Require(game.HintsRemaining==hints && game.ErasersRemaining==erasers && game.ExtraMovesRemaining==extra,
                 "Scene reload changed persistent item inventory.");
+            Require(game.Over && !game.Won && game.ModalVisible && game.Score==30 && game.Taps==game.Limit,
+                "Scene reload did not restore the saved failed round.");
+            view.resultPrimary.onClick.Invoke();
+            Require(!game.Over && game.Taps==0 && !PlayerPrefs.HasKey(ProgressKey + "_round"),
+                "Retry after reload kept the saved failed round.");
             game.StartLevel(0); Finish(game,true);
             Require(PlayerPrefs.GetInt(ProgressKey)==4,"Replaying an earlier level regressed progress.");
             game.BeginFromMenu(); game.OpenHelp();

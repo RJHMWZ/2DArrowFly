@@ -181,12 +181,6 @@ namespace HueRelay
         {
             if (!IsVisible || !settingsOverlay || settingsOverlay.activeSelf) return;
             if (game.IsAdBreakActive) return;
-            game.RunActionAd("menu_settings", OpenSettingsNow);
-        }
-
-        private void OpenSettingsNow()
-        {
-            if (!IsVisible || !settingsOverlay) return;
             if (RetentionMenu) RetentionMenu.Close();
             settingsOverlay.transform.SetAsLastSibling();
             settingsOverlay.SetActive(true); RefreshSettings();

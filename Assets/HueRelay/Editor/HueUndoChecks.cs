@@ -137,14 +137,109 @@ namespace HueRelay.Editor
                     && panel.itemIcon.sprite == undoIcon.sprite && panel.itemIcon.transform.childCount == 0,
                     "Undo refill must share the authored PNG and show the correct reward.");
                 game.ClosePowerUpRefill();
+                RoundSaveChecks(game, view, inventory);
                 Directory.CreateDirectory("Logs/Undo");
-                File.WriteAllText("Logs/Undo/checks.txt", "PASS: " + checks + " checks: exact path return in launch order; whole-chain undo; one-step/score/inventory accounting; overlapping chains; repeated undo/replay; blocked taps; independent erase/move tools preserved; input locking; retry/level cleanup; existing save inventory and rewarded refill presentation.\n");
+                File.WriteAllText("Logs/Undo/checks.txt", "PASS: " + checks + " checks: undo and tool behavior; persisted Home/Play round with queued relay, undo history, interrupted undo and erase, tool inventory and added moves; failure resume, retry invalidation, corrupt-save fallback and endless layout.\n");
             }
             finally
             {
                 game.ClosePowerUpRefill(); game.StartLevel(3); Field("inventory").SetValue(game, original);
                 if (hadSave) PlayerPrefs.SetString(key, saved); else PlayerPrefs.DeleteKey(key);
                 PlayerPrefs.Save();
+            }
+        }
+
+        private static void RoundSaveChecks(HueGame game, HueView view, HuePowerUpInventory inventory)
+        {
+            const string progressKey = "cc_round_check_progress";
+            const string saveKey = "cc_round_check_save";
+            var levels = (LevelData[])Field("levels").GetValue(game);
+            var originalLevel = levels[3];
+            var originalProgress = Field("campaignProgress").GetValue(game);
+            var originalKey = Field("roundSaveKey").GetValue(game);
+            var ads = game.GetComponent<HueAds>();
+            bool adsEnabled = ads.enabled;
+            var menu = UnityEngine.Object.FindObjectOfType<HueMainMenu>(true);
+            var pause = view.canvas.GetComponentInChildren<HuePauseMenu>(true);
+
+            void LeaveAndPlay()
+            {
+                game.OpenPause();
+                pause.homeButton.onClick.Invoke();
+                Require(menu.IsVisible && PlayerPrefs.HasKey(saveKey), "Pause Home did not save the board.");
+                menu.levelButton.onClick.Invoke();
+                Require(!menu.IsVisible && !game.IsPaused, "Play did not reopen the saved board.");
+            }
+
+            try
+            {
+                PlayerPrefs.DeleteKey(progressKey);
+                PlayerPrefs.DeleteKey(saveKey);
+                var progress = new HueCampaignProgress(progressKey, levels.Length, 3);
+                Field("campaignProgress").SetValue(game, progress);
+                Field("roundSaveKey").SetValue(game, saveKey);
+                ads.enabled = false;
+                Fixture(game, inventory);
+                levels[3] = game.P.L;
+                game.AddMoves();
+                game.TapArrow(0);
+                Require(game.Mask == 14 && !game.Idle, "The save fixture did not leave a relay pending.");
+                LeaveAndPlay();
+                Require(game.Mask == 14 && game.Taps == 1 && game.Score == 10 && game.Limit == 23
+                    && game.ExtraMovesRemaining == 3 && !game.Idle, "Home re-entry lost steps, score, inventory or pending relay.");
+                Settle(game);
+                Require(game.Mask == 12 && game.Score == 30 && game.CanUndo, "Restored relay lost its score or undo owner.");
+                game.Undo();
+                Require(game.IsUndoing, "The restored move could not be undone.");
+                LeaveAndPlay();
+                Require(game.Mask == game.P.Full && game.Taps == 0 && game.Score == 0 && game.UndosRemaining == 9,
+                    "Leaving during Undo lost a committed arrow restore.");
+
+                game.ToggleErase();
+                LeaveAndPlay();
+                Require(game.IsChoosingErase, "Home re-entry lost the active eraser selection.");
+                game.TapArrow(3);
+                Require(game.IsErasing, "The restored eraser could not select an arrow.");
+                LeaveAndPlay();
+                Require(game.Mask == 7 && game.ErasersRemaining == 3, "Leaving during Erase lost its committed removal.");
+
+                typeof(HueGame).GetProperty("Taps").SetValue(game, game.Limit);
+                typeof(HueGame).GetMethod("Finish", Private).Invoke(game, new object[] { false });
+                Call(game, "ShowSheet");
+                view.resultSecondary.onClick.Invoke();
+                menu.levelButton.onClick.Invoke();
+                Require(game.Over && game.ModalVisible && game.Mask == 7 && game.Taps == game.Limit,
+                    "Failure Home changed the saved result or replenished moves.");
+                view.resultPrimary.onClick.Invoke();
+                Require(!game.Over && game.Taps == 0 && game.Mask == game.P.Full && game.Limit == 20
+                    && game.ErasersRemaining == 3 && !PlayerPrefs.HasKey(saveKey), "Retry retained the old board save or refunded tools.");
+
+                PlayerPrefs.SetString(saveKey, "invalid JSON");
+                menu.Show();
+                menu.levelButton.onClick.Invoke();
+                Require(game.LevelIndex == 3 && game.Mask == game.P.Full && !PlayerPrefs.HasKey(saveKey),
+                    "Invalid round save blocked Play or overwrote campaign progress.");
+
+                progress.DebugSetProgress(levels.Length);
+                game.StartLevel(levels.Length - 1);
+                typeof(HueGame).GetProperty("Endless").SetValue(game, true);
+                game.StartRandom(3201);
+                string board = JsonUtility.ToJson(game.P.L);
+                LeaveAndPlay();
+                Require(game.Endless && JsonUtility.ToJson(game.P.L) == board && (int)Field("seed").GetValue(game) == 3201,
+                    "Endless Play regenerated the saved board.");
+            }
+            finally
+            {
+                ads.enabled = adsEnabled;
+                levels[3] = originalLevel;
+                Field("campaignProgress").SetValue(game, originalProgress);
+                Field("roundSaveKey").SetValue(game, originalKey);
+                PlayerPrefs.DeleteKey(progressKey);
+                PlayerPrefs.DeleteKey(saveKey);
+                PlayerPrefs.Save();
+                menu.HideForGameplay();
+                game.StartLevel(3);
             }
         }
     }
