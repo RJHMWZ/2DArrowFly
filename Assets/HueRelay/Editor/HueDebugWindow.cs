@@ -111,7 +111,7 @@ namespace HueRelay.Editor
                     if (GUILayout.Button("清零最高分") && Confirm("清零全局最高分？")) Run(() => game.DebugResetBestScore());
                 }
                 Heading("广告模拟（仅本次运行）");
-                EditorGUILayout.HelpBox("模拟沿用当前冷却和插屏门槛，不请求平台广告。启用或更换结果会重置本次广告会话计数；关闭窗口或退出 Play 后还原。测试激励：道具清零 → 游戏中点击道具 → Watch Ad。", MessageType.None);
+                EditorGUILayout.HelpBox("模拟沿用当前冷却和插屏门槛，不请求平台广告。启用或更换结果会重置本次广告会话计数；关闭窗口或退出 Play 后还原。测试激励：道具清零 → 游戏中点击道具 → 点击补充按钮。", MessageType.None);
                 outcome = EditorGUILayout.Popup("模拟结果", outcome, Outcomes);
                 if (GUILayout.Button("启用 / 更新模拟并重置广告会话")) Run(StartSimulation);
                 if (GUILayout.Button("恢复正常广告后端")) Run(StopSimulation);

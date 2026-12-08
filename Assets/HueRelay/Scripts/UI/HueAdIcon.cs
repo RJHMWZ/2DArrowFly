@@ -7,6 +7,8 @@ namespace HueRelay
     [RequireComponent(typeof(CanvasRenderer))]
     public sealed class HueAdIcon : MaskableGraphic
     {
+        private const float Opacity = .08f;
+
         internal static HueAdIcon AttachTo(Button button)
         {
             var existing = button.GetComponentInChildren<HueAdIcon>(true);
@@ -42,17 +44,19 @@ namespace HueRelay
             float feather = Mathf.Min(.65f, size * .035f);
             float thickness = size * .075f;
             r = new Rect(r.xMin + feather, r.yMin + feather, r.width - feather * 2, r.height - feather * 2);
-            RoundedFrame(mesh, r, thickness, feather);
-            RoundedPlay(mesh, r, feather);
+            Color tint = color;
+            tint.a *= Opacity;
+            RoundedFrame(mesh, r, thickness, feather, tint);
+            RoundedPlay(mesh, r, feather, tint);
         }
 
-        private void RoundedFrame(VertexHelper mesh, Rect r, float thickness, float feather)
+        private static void RoundedFrame(VertexHelper mesh, Rect r, float thickness, float feather, Color tint)
         {
             const int segments = 8;
             const int points = 4 * (segments + 1);
             float radius = Mathf.Min(r.width, r.height) * .28f;
             float innerRadius = radius - thickness;
-            Color transparent = color; transparent.a = 0;
+            Color transparent = tint; transparent.a = 0;
             for (int corner = 0; corner < 4; corner++)
             {
                 var center = new Vector2(corner == 0 || corner == 3 ? r.xMax - radius : r.xMin + radius,
@@ -62,8 +66,8 @@ namespace HueRelay
                     float angle = (corner * 90 + step * 90f / segments) * Mathf.Deg2Rad;
                     var direction = new Vector2(Mathf.Cos(angle), Mathf.Sin(angle));
                     mesh.AddVert(center + direction * (radius + feather), transparent, Vector2.zero);
-                    mesh.AddVert(center + direction * radius, color, Vector2.zero);
-                    mesh.AddVert(center + direction * innerRadius, color, Vector2.zero);
+                    mesh.AddVert(center + direction * radius, tint, Vector2.zero);
+                    mesh.AddVert(center + direction * innerRadius, tint, Vector2.zero);
                     mesh.AddVert(center + direction * (innerRadius - feather), transparent, Vector2.zero);
                 }
             }
@@ -78,14 +82,14 @@ namespace HueRelay
             }
         }
 
-        private void RoundedPlay(VertexHelper mesh, Rect r, float feather)
+        private static void RoundedPlay(VertexHelper mesh, Rect r, float feather, Color tint)
         {
             const int segments = 5;
             const int points = 3 * (segments + 1);
             int start = mesh.currentVertCount;
             Vector2 center = r.center + new Vector2(r.width * .025f, 0);
-            mesh.AddVert(center, color, Vector2.zero);
-            Color transparent = color; transparent.a = 0;
+            mesh.AddVert(center, tint, Vector2.zero);
+            Color transparent = tint; transparent.a = 0;
             for (int corner = 0; corner < 3; corner++)
             {
                 Vector2 tip = PlayPoint(r, corner);
@@ -95,7 +99,7 @@ namespace HueRelay
                 {
                     float t = step / (float)segments;
                     Vector2 p = (1 - t) * (1 - t) * from + 2 * t * (1 - t) * tip + t * t * to;
-                    mesh.AddVert(p, color, Vector2.zero);
+                    mesh.AddVert(p, tint, Vector2.zero);
                     mesh.AddVert(p + (p - center).normalized * feather, transparent, Vector2.zero);
                 }
             }

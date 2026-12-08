@@ -10,6 +10,8 @@ namespace HueRelay
         public Text title, amountLabel, message;
         public Image itemIcon;
         public Button watchButton, closeButton;
+        private Text watchLabel;
+        private HueAdIcon watchIcon;
         private readonly HuePanelEntrance entrance = new HuePanelEntrance();
 
         public void Show(HueGame game, HuePowerUpKind kind, Sprite sprite, Color tint, int amount)
@@ -17,7 +19,7 @@ namespace HueRelay
             string name = kind == HuePowerUpKind.Hint ? "Undos" : kind == HuePowerUpKind.Eraser ? "Erasers" : "Extra Moves";
             title.text = "Out of " + name;
             itemIcon.sprite = sprite; itemIcon.color = tint;
-            amountLabel.text = "+" + amount;
+            SetRewardAmount(amount);
             string rewardName = name.ToLowerInvariant();
             if (amount == 1) rewardName = rewardName.TrimEnd('s');
             message.text = "Watch a video to get " + amount + " " + rewardName + ".";
@@ -29,6 +31,14 @@ namespace HueRelay
             entrance.Reset();
             gameObject.SetActive(true); transform.SetAsLastSibling(); Layout();
             entrance.Begin(card, GetComponent<Image>(), Time.unscaledTime);
+        }
+        public void SetRewardAmount(int amount)
+        {
+            amountLabel.text = "+" + amount;
+            if (!watchLabel) watchLabel = watchButton.GetComponentInChildren<Text>(true);
+            watchLabel.text = amountLabel.text;
+            if (!watchIcon) watchIcon = HueAdIcon.AttachTo(watchButton);
+            watchIcon.PlaceBefore(watchLabel);
         }
         public void SetPending(bool waiting)
         {

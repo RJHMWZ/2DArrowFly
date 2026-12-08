@@ -36,9 +36,10 @@ namespace HueRelay.Editor
             Box(panel.itemIcon.rectTransform,131,78,64,64);
             panel.amountLabel = Label("Amount", panel.card, view.resultTitle.font, "+1",28,HueGame.Blue,24,156,278,34);
             panel.message = Label("Message", panel.card, view.resultTitle.font, "Watch a video to get 1 undo.",13,HueGame.Mute,24,196,278,32);
-            panel.watchButton = Button("WatchAdButton", panel.card, view.resultPrimary, "Watch Ad",234,64);
+            panel.watchButton = Button("WatchAdButton", panel.card, view.resultPrimary, "+1",234,64);
             Box((RectTransform)panel.watchButton.transform,16,234,294,64);
             panel.watchButton.GetComponentInChildren<Text>(true).fontSize = 24;
+            panel.SetRewardAmount(1);
             panel.closeButton = Button("CloseButton", panel.card, view.resultSecondary, "Close",306,44);
             // Transparent hit area keeps Close easy to tap without a visible button background.
             panel.closeButton.GetComponent<Image>().color = Color.clear;
