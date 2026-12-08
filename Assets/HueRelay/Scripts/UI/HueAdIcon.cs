@@ -25,15 +25,14 @@ namespace HueRelay
         {
             const float width = 24, gap = 8;
             var textRect = label.rectTransform;
-            textRect.anchoredPosition = new Vector2(visible ? (width + gap) * .5f : 0,
-                textRect.anchoredPosition.y);
+            textRect.anchoredPosition = new Vector2(0, textRect.anchoredPosition.y);
             if (gameObject.activeSelf != visible) gameObject.SetActive(visible);
             if (!visible) return;
             color = label.color;
             var rect = rectTransform;
             rect.anchorMin = rect.anchorMax = rect.pivot = new Vector2(.5f, .5f);
             rect.sizeDelta = new Vector2(width, 20);
-            rect.anchoredPosition = new Vector2(-(label.preferredWidth + gap) * .5f, 0);
+            rect.anchoredPosition = new Vector2(-(label.preferredWidth + width) * .5f - gap, 0);
         }
 
         protected override void OnPopulateMesh(VertexHelper mesh)

@@ -796,16 +796,9 @@ namespace HueRelay
                 background.color = resultPrimaryColor;
                 resultReviveText.color = resultPrimaryTextColor;
                 resultReviveText.text = revivePending ? "Loading..." : reviveUnavailable ? "Try Again" : "+3 Moves";
+                if (showRevive) SetResultBox((RectTransform)resultRevive.transform, 0, 0, detailWidth, 60);
                 FitLabel(resultReviveText, detailWidth - 72, 20);
-                if (resultReviveIcon)
-                {
-                    SetActive(resultReviveIcon.gameObject, !revivePending);
-                    resultReviveIcon.color = resultPrimaryTextColor;
-                    float textWidth = Mathf.Min(detailWidth - 72, resultReviveText.preferredWidth);
-                    float left = (detailWidth - textWidth - (revivePending ? 0 : 34)) * .5f;
-                    SetResultBox(resultReviveIcon.rectTransform, left, 20, 24, 20);
-                    PlaceCenter(resultReviveText.rectTransform, new Vector2(left + (revivePending ? 0 : 34) + textWidth * .5f, 30), new Vector2(textWidth, 32));
-                }
+                if (resultReviveIcon) resultReviveIcon.PlaceBefore(resultReviveText, !revivePending);
             }
             FitLabel(resultTitle, detailWidth, 22);
             FitLabel(resultScore, detailWidth, 68);
@@ -821,7 +814,6 @@ namespace HueRelay
             SetResultBox(resultDetail.rectTransform, 24, win ? 210 : 150, detailWidth, detailHeight);
             resultDetail.color = newRecord && win ? new Color(.12f, .58f, .43f) : new Color(.46f, .49f, .61f);
             SetResultBox(resultButtons, 24, height - (showRevive ? 204 : 132), detailWidth, showRevive ? 182 : 110);
-            if (showRevive) SetResultBox((RectTransform)resultRevive.transform, 0, 0, detailWidth, 60);
             SetResultBox(resultPrimary.GetComponent<RectTransform>(), 0, showRevive ? 72 : 0, detailWidth, 50);
             if (resultRetryAdIcon) resultRetryAdIcon.PlaceBefore(resultPrimaryText, !win);
             SetResultBox(resultSecondary.GetComponent<RectTransform>(), 0, showRevive ? 132 : 60, detailWidth, 50);
